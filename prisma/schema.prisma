@@ -1,0 +1,830 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "ts"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Scope {
+  PLATFORM
+  TENANT
+
+  @@map("scope")
+}
+
+enum ChallengeKind {
+  VERIFY
+  RESET
+
+  @@map("challenge_kind")
+}
+
+enum TenantState {
+  ACTIVE
+  SUSPENDED
+  ARCHIVED
+
+  @@map("tenant_state")
+}
+
+enum MemberState {
+  ACTIVE
+  SUSPENDED
+  REVOKED
+
+  @@map("member_state")
+}
+
+enum PartyKind {
+  CUSTOMER
+  SUPPLIER
+
+  @@map("party_kind")
+}
+
+enum AccountKind {
+  ASSET
+  LIABILITY
+  EQUITY
+  INCOME
+  EXPENSE
+
+  @@map("account_kind")
+}
+
+enum ControlKind {
+  GENERAL
+  CASH
+  BANK
+  RECEIVABLE
+  PAYABLE
+  CUSTOMER_ADVANCE
+  SUPPLIER_ADVANCE
+  OPENING
+
+  @@map("control_kind")
+}
+
+enum PostState {
+  DRAFT
+  POSTED
+
+  @@map("post_state")
+}
+
+enum Side {
+  DEBIT
+  CREDIT
+
+  @@map("side")
+}
+
+enum Direction {
+  IN
+  OUT
+
+  @@map("direction")
+}
+
+/// Auth | Global master | Verified identity shared across businesses
+model User {
+  id                       String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email                    String
+  passwordHash             String               @map("password_hash")
+  verifiedAt               DateTime?            @map("verified_at") @db.Timestamptz(3)
+  disabledAt               DateTime?            @map("disabled_at") @db.Timestamptz(3)
+  locale                   String               @default("en")
+  theme                    String               @default("light")
+  createdAt                DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  challengeAsUser          Challenge[]          @relation("Challenge_user")
+  deviceAsUser             Device[]             @relation("Device_user")
+  sessionAsUser            Session[]            @relation("Session_user")
+  platformAssignmentAsUser PlatformAssignment[] @relation("PlatformAssignment_user")
+  membershipAsUser         Membership[]         @relation("Membership_user")
+  platformAuditAsActor     PlatformAudit[]      @relation("PlatformAudit_actor")
+  announcementAsAuthor     Announcement[]       @relation("Announcement_author")
+
+  @@unique([email])
+  @@map("users")
+}
+
+/// Auth | Security | Single-use mailbox verification or password reset evidence
+model Challenge {
+  id        String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String        @map("user_id") @db.Uuid
+  purpose   ChallengeKind
+  digest    String
+  expiresAt DateTime      @map("expires_at") @db.Timestamptz(3)
+  usedAt    DateTime?     @map("used_at") @db.Timestamptz(3)
+  user      User          @relation("Challenge_user", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([digest])
+  @@index([userId, purpose])
+  @@map("challenges")
+}
+
+/// Auth | Security | Registered installation under one user
+model Device {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId          String    @map("user_id") @db.Uuid
+  label           String
+  revokedAt       DateTime? @map("revoked_at") @db.Timestamptz(3)
+  user            User      @relation("Device_user", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  sessionAsDevice Session[] @relation("Session_device")
+
+  @@unique([userId, id])
+  @@map("devices")
+}
+
+/// Auth | Security | Revocable login and refresh family
+model Session {
+  id                       String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId                   String            @map("user_id") @db.Uuid
+  deviceId                 String?           @map("device_id") @db.Uuid
+  audience                 Scope
+  createdAt                DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt                DateTime          @map("expires_at") @db.Timestamptz(3)
+  revokedAt                DateTime?         @map("revoked_at") @db.Timestamptz(3)
+  user                     User              @relation("Session_user", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  device                   Device?           @relation("Session_device", fields: [userId, deviceId], references: [userId, id], onDelete: Restrict, onUpdate: Restrict)
+  refreshVerifierAsSession RefreshVerifier[] @relation("RefreshVerifier_session")
+
+  @@index([userId, expiresAt])
+  @@map("sessions")
+}
+
+/// Auth | Detail | Rotating single-use verifier evidence
+model RefreshVerifier {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sessionId  String    @map("session_id") @db.Uuid
+  digest     String
+  issuedAt   DateTime  @default(now()) @map("issued_at") @db.Timestamptz(3)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
+  consumedAt DateTime? @map("consumed_at") @db.Timestamptz(3)
+  session    Session   @relation("RefreshVerifier_session", fields: [sessionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([digest])
+  @@index([sessionId, issuedAt])
+  @@map("refresh_verifiers")
+}
+
+/// RBAC | Global master | Audience-qualified action vocabulary
+model Permission {
+  id                        String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  scope                     Scope
+  code                      String
+  platformGrantAsPermission PlatformGrant[] @relation("PlatformGrant_permission")
+  tenantGrantAsPermission   TenantGrant[]   @relation("TenantGrant_permission")
+
+  @@unique([scope, code])
+  @@unique([id, scope])
+  @@map("permissions")
+}
+
+/// RBAC | Global master | Platform console role definition
+model PlatformRole {
+  id                       String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                     String
+  platformGrantAsRole      PlatformGrant[]      @relation("PlatformGrant_role")
+  platformAssignmentAsRole PlatformAssignment[] @relation("PlatformAssignment_role")
+
+  @@unique([name])
+  @@map("platform_roles")
+}
+
+/// RBAC | Detail | Platform role to platform-only action
+model PlatformGrant {
+  id           String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  roleId       String       @map("role_id") @db.Uuid
+  permissionId String       @map("permission_id") @db.Uuid
+  scope        Scope        @default(PLATFORM)
+  role         PlatformRole @relation("PlatformGrant_role", fields: [roleId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  permission   Permission   @relation("PlatformGrant_permission", fields: [permissionId, scope], references: [id, scope], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([roleId, permissionId])
+  @@map("platform_grants")
+}
+
+/// RBAC | Security | Global user's platform role assignment
+model PlatformAssignment {
+  id     String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId String       @map("user_id") @db.Uuid
+  roleId String       @map("role_id") @db.Uuid
+  user   User         @relation("PlatformAssignment_user", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  role   PlatformRole @relation("PlatformAssignment_role", fields: [roleId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([userId, roleId])
+  @@map("platform_assignments")
+}
+
+/// Tenancy | Tenant master | Business registry and lifecycle root
+model Tenant {
+  id                      String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug                    String
+  name                    String
+  status                  TenantState       @default(ACTIVE)
+  createdAt               DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  archivedAt              DateTime?         @map("archived_at") @db.Timestamptz(3)
+  tenantSettingsAsTenant  TenantSettings?   @relation("TenantSettings_tenant")
+  membershipAsTenant      Membership[]      @relation("Membership_tenant")
+  tenantRoleAsTenant      TenantRole[]      @relation("TenantRole_tenant")
+  tenantGrantAsTenant     TenantGrant[]     @relation("TenantGrant_tenant")
+  roleAssignmentAsTenant  RoleAssignment[]  @relation("RoleAssignment_tenant")
+  invitationAsTenant      Invitation[]      @relation("Invitation_tenant")
+  partyAsTenant           Party[]           @relation("Party_tenant")
+  addressAsTenant         Address[]         @relation("Address_tenant")
+  accountAsTenant         Account[]         @relation("Account_tenant")
+  expenseCategoryAsTenant ExpenseCategory[] @relation("ExpenseCategory_tenant")
+  paymentMethodAsTenant   PaymentMethod[]   @relation("PaymentMethod_tenant")
+  documentSeriesAsTenant  DocumentSeries[]  @relation("DocumentSeries_tenant")
+  operationIntentAsTenant OperationIntent[] @relation("OperationIntent_tenant")
+  journalAsTenant         Journal[]         @relation("Journal_tenant")
+  journalLineAsTenant     JournalLine[]     @relation("JournalLine_tenant")
+  invoiceAsTenant         Invoice[]         @relation("Invoice_tenant")
+  invoiceLineAsTenant     InvoiceLine[]     @relation("InvoiceLine_tenant")
+  expenseAsTenant         Expense[]         @relation("Expense_tenant")
+  paymentAsTenant         Payment[]         @relation("Payment_tenant")
+  allocationAsTenant      Allocation[]      @relation("Allocation_tenant")
+  auditEventAsTenant      AuditEvent[]      @relation("AuditEvent_tenant")
+  outboxEventAsTenant     OutboxEvent[]     @relation("OutboxEvent_tenant")
+  deliveryAsTenant        Delivery[]        @relation("Delivery_tenant")
+  inboxItemAsTenant       InboxItem[]       @relation("InboxItem_tenant")
+  exportRequestAsTenant   ExportRequest[]   @relation("ExportRequest_tenant")
+  fileAssetAsTenant       FileAsset[]       @relation("FileAsset_tenant")
+
+  @@unique([slug])
+  @@map("tenants")
+}
+
+/// Tenancy | Tenant master | Book currency, timezone and configuration revision
+model TenantSettings {
+  id       String @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+  currency String @default("PKR") @db.Char(3)
+  timezone String
+  version  Int    @default(1)
+  tenant   Tenant @relation("TenantSettings_tenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([tenantId, id])
+  @@unique([tenantId])
+  @@map("tenant_settings")
+}
+
+/// Tenancy | Tenant master | User's standing within one business
+model Membership {
+  id                         String            @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId                   String            @map("tenant_id") @db.Uuid
+  userId                     String            @map("user_id") @db.Uuid
+  status                     MemberState       @default(ACTIVE)
+  version                    Int               @default(1)
+  emailNotices               Boolean           @default(false) @map("email_notices")
+  tenant                     Tenant            @relation("Membership_tenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user                       User              @relation("Membership_user", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  roleAssignmentAsMembership RoleAssignment[]  @relation("RoleAssignment_membership")
+  partyAsAssignedTo          Party[]           @relation("Party_assignedTo")
+  operationIntentAsActor     OperationIntent[] @relation("OperationIntent_actor")
+  invoiceAsCreator           Invoice[]         @relation("Invoice_creator")
+  expenseAsCreator           Expense[]         @relation("Expense_creator")
+  auditEventAsActor          AuditEvent[]      @relation("AuditEvent_actor")
+  inboxItemAsMembership      InboxItem[]       @relation("InboxItem_membership")
+  exportRequestAsActor       ExportRequest[]   @relation("ExportRequest_actor")
+
+  @@id([tenantId, id])
+  @@unique([tenantId, userId])
+  @@index([userId, status])
+  @@map("memberships")
+}
+
+/// RBAC | Tenant master | Tenant-specific role definition
+model TenantRole {
+  id                   String           @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId             String           @map("tenant_id") @db.Uuid
+  name                 String
+  archivedAt           DateTime?        @map("archived_at") @db.Timestamptz(3)
+  tenant               Tenant           @relation("TenantRole_tenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tenantGrantAsRole    TenantGrant[]    @relation("TenantGrant_role")
+  roleAssignmentAsRole RoleAssignment[] @relation("RoleAssignment_role")
+  invitationAsRole     Invitation[]     @relation("Invitation_role")
+
+  @@id([tenantId, id])
+  @@unique([tenantId, name])
+  @@map("tenant_roles")
+}
+
+/// RBAC | Detail | Tenant role to tenant-only action
+model TenantGrant {
+  id           String     @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId     String     @map("tenant_id") @db.Uuid
+  roleId       String     @map("role_id") @db.Uuid
+  permissionId String     @map("permission_id") @db.Uuid
+  scope        Scope      @default(TENANT)
+  tenant       Tenant     @relation("TenantGrant_tenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  role         TenantRole @relation("TenantGrant_role", fields: [tenantId, roleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  permission   Permission @relation("TenantGrant_permission", fields: [permissionId, scope], references: [id, scope], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([tenantId, id])
+  @@unique([tenantId, roleId, permissionId])
+  @@map("tenant_grants")
+}
+
+/// RBAC | Detail | Membership receives a tenant role
+model RoleAssignment {
+  id           String     @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId     String     @map("tenant_id") @db.Uuid
+  membershipId String     @map("membership_id") @db.Uuid
+  roleId       String     @map("role_id") @db.Uuid
+  tenant       Tenant     @relation("RoleAssignment_tenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  membership   Membership @relation("RoleAssignment_membership", fields: [tenantId, membershipId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  role         TenantRole @relation("RoleAssignment_role", fields: [tenantId, roleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([tenantId, id])
+  @@unique([tenantId, membershipId, roleId])
+  @@map("role_assignments")
+}
+
+/// Tenancy | Security | Single-use invitation to a tenant role
+model Invitation {
+  id         String     @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String     @map("tenant_id") @db.Uuid
+  roleId     String     @map("role_id") @db.Uuid
+  email      String
+  digest     String
+  expiresAt  DateTime   @map("expires_at") @db.Timestamptz(3)
+  acceptedAt DateTime?  @map("accepted_at") @db.Timestamptz(3)
+  revokedAt  DateTime?  @map("revoked_at") @db.Timestamptz(3)
+  tenant     Tenant     @relation("Invitation_tenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  role       TenantRole @relation("Invitation_role", fields: [tenantId, roleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([tenantId, id])
+  @@unique([digest])
+  @@map("invitations")
+}
+
+/// Parties | Business master | Customer or supplier directory entry
+model Party {
+  id                 String        @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId           String        @map("tenant_id") @db.Uuid
+  kind               PartyKind
+  code               String
+  name               String
+  phone              String?
+  email              String?
+  assignedToId       String?       @map("assigned_to_id") @db.Uuid
+  archivedAt         DateTime?     @map("archived_at") @db.Timestamptz(3)
+  version            Int           @default(1)
+  tenant             Tenant        @relation("Party_tenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  assignedTo         Membership?   @relation("Party_assignedTo", fields: [tenantId, assignedToId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  addressAsParty     Address[]     @relation("Address_party")
+  journalLineAsParty JournalLine[] @relation("JournalLine_party")
+  invoiceAsParty     Invoice[]     @relation("Invoice_party")
+  expenseAsSupplier  Expense[]     @relation("Expense_supplier")
+  paymentAsParty     Payment[]     @relation("Payment_party")
+
+  @@id([tenantId, id])
+  @@unique([tenantId, kind, code])
+  @@index([tenantId, kind, name])
+  @@map("parties")
+}
+
+/// Parties | Detail | Versioned contact location owned by one party
+model Address {
+  id          String    @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  partyId     String    @map("party_id") @db.Uuid
+  purpose     String
+  addressText String    @map("address_text")
+  isDefault   Boolean   @default(false) @map("is_default")
+  archivedAt  DateTime? @map("archived_at") @db.Timestamptz(3)
+  tenant      Tenant    @relation("Address_tenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  party       Party     @relation("Address_party", fields: [tenantId, partyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([tenantId, id])
+  @@index([tenantId, partyId])
+  @@map("addresses")
+}
+
+/// Ledger | Business master | Book classification and posting account
+model Account {
+  id                       String            @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId                 String            @map("tenant_id") @db.Uuid
+  code                     String
+  name                     String
+  kind                     AccountKind
+  control                  ControlKind       @default(GENERAL)
+  archivedAt               DateTime?         @map("archived_at") @db.Timestamptz(3)
+  tenant                   Tenant            @relation("Account_tenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  expenseCategoryAsAccount ExpenseCategory[] @relation("ExpenseCategory_account")
+  paymentMethodAsAccount   PaymentMethod[]   @relation("PaymentMethod_account")
+  journalLineAsAccount     JournalLine[]     @relation("JournalLine_account")
+
+  @@id([tenantId, id])
+  @@unique([tenantId, code])
+  @@map("accounts")
+}
+
+/// Expenses | Business master | Maps a cost category to its tenant account
+model ExpenseCategory {
+  id                String    @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId          String    @map("tenant_id") @db.Uuid
+  name              String
+  accountId         String    @map("account_id") @db.Uuid
+  archivedAt        DateTime? @map("archived_at") @db.Timestamptz(3)
+  tenant            Tenant    @relation("ExpenseCategory_tenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  account           Account   @relation("ExpenseCategory_account", fields: [tenantId, accountId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  expenseAsCategory Expense[] @relation("Expense_category")
+
+  @@id([tenantId, id])
+  @@unique([tenantId, name])
+  @@map("expense_categories")
+}
+
+/// Payments | Business master | Settlement method and cash or bank account
+model PaymentMethod {
+  id              String    @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId        String    @map("tenant_id") @db.Uuid
+  name            String
+  accountId       String    @map("account_id") @db.Uuid
+  archivedAt      DateTime? @map("archived_at") @db.Timestamptz(3)
+  tenant          Tenant    @relation("PaymentMethod_tenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  account         Account   @relation("PaymentMethod_account", fields: [tenantId, accountId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  expenseAsMethod Expense[] @relation("Expense_method")
+  paymentAsMethod Payment[] @relation("Payment_method")
+
+  @@id([tenantId, id])
+  @@unique([tenantId, name])
+  @@map("payment_methods")
+}
+
+/// Invoices | Tenant master | Locked numbering stream within a business
+model DocumentSeries {
+  id              String    @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId        String    @map("tenant_id") @db.Uuid
+  kind            String
+  prefix          String
+  lastValue       BigInt    @default(0) @map("last_value")
+  tenant          Tenant    @relation("DocumentSeries_tenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  invoiceAsSeries Invoice[] @relation("Invoice_series")
+
+  @@id([tenantId, id])
+  @@unique([tenantId, kind, prefix])
+  @@map("document_series")
+}
+
+/// Audit | Transaction master | Durable financial command identity and fingerprint
+model OperationIntent {
+  id                  String        @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId            String        @map("tenant_id") @db.Uuid
+  actorId             String        @map("actor_id") @db.Uuid
+  action              String
+  clientKey           String        @map("client_key")
+  fingerprint         String
+  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  completedAt         DateTime?     @map("completed_at") @db.Timestamptz(3)
+  tenant              Tenant        @relation("OperationIntent_tenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  actor               Membership    @relation("OperationIntent_actor", fields: [tenantId, actorId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  journalAsIntent     Journal?      @relation("Journal_intent")
+  auditEventAsIntent  AuditEvent[]  @relation("AuditEvent_intent")
+  outboxEventAsIntent OutboxEvent[] @relation("OutboxEvent_intent")
+
+  @@id([tenantId, id])
+  @@unique([tenantId, actorId, action, clientKey])
+  @@map("operation_intents")
+}
+
+/// Ledger | Transaction master | Authoritative posting or linked full reversal
+model Journal {
+  id                   String          @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId             String          @map("tenant_id") @db.Uuid
+  intentId             String          @map("intent_id") @db.Uuid
+  bookDate             DateTime        @map("book_date") @db.Date
+  currency             String          @default("PKR") @db.Char(3)
+  description          String
+  status               PostState       @default(DRAFT)
+  reverseOfId          String?         @map("reverse_of_id") @db.Uuid
+  reason               String?
+  createdAt            DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  tenant               Tenant          @relation("Journal_tenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  intent               OperationIntent @relation("Journal_intent", fields: [tenantId, intentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  reverseOf            Journal?        @relation("Journal_reverseOf", fields: [tenantId, reverseOfId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  journalAsReverseOf   Journal?        @relation("Journal_reverseOf")
+  journalLineAsJournal JournalLine[]   @relation("JournalLine_journal")
+  invoiceAsJournal     Invoice?        @relation("Invoice_journal")
+  expenseAsJournal     Expense?        @relation("Expense_journal")
+  paymentAsJournal     Payment?        @relation("Payment_journal")
+  allocationAsJournal  Allocation[]    @relation("Allocation_journal")
+
+  @@id([tenantId, id])
+  @@unique([tenantId, intentId])
+  @@unique([tenantId, reverseOfId])
+  @@index([tenantId, bookDate, id])
+  @@map("journals")
+}
+
+/// Ledger | Detail | Signed accounting effect on one account and optional party
+model JournalLine {
+  id        String  @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String  @map("tenant_id") @db.Uuid
+  journalId String  @map("journal_id") @db.Uuid
+  lineNo    Int     @map("line_no")
+  accountId String  @map("account_id") @db.Uuid
+  partyId   String? @map("party_id") @db.Uuid
+  side      Side
+  amount    Decimal @db.Decimal(20, 2)
+  tenant    Tenant  @relation("JournalLine_tenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  journal   Journal @relation("JournalLine_journal", fields: [tenantId, journalId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  account   Account @relation("JournalLine_account", fields: [tenantId, accountId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  party     Party?  @relation("JournalLine_party", fields: [tenantId, partyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([tenantId, id])
+  @@unique([tenantId, journalId, lineNo])
+  @@index([tenantId, partyId, journalId])
+  @@index([tenantId, accountId, journalId])
+  @@map("journal_lines")
+}
+
+/// Invoices | Transaction master | Sale draft or frozen issued invoice
+model Invoice {
+  id                   String          @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId             String          @map("tenant_id") @db.Uuid
+  partyId              String          @map("party_id") @db.Uuid
+  creatorId            String          @map("creator_id") @db.Uuid
+  journalId            String?         @map("journal_id") @db.Uuid
+  seriesId             String?         @map("series_id") @db.Uuid
+  number               BigInt?
+  bookDate             DateTime        @map("book_date") @db.Date
+  dueDate              DateTime?       @map("due_date") @db.Date
+  currency             String          @default("PKR") @db.Char(3)
+  customerSnapshot     String?         @map("customer_snapshot")
+  billingAddress       String?         @map("billing_address")
+  total                Decimal         @db.Decimal(20, 2)
+  version              Int             @default(1)
+  issuedAt             DateTime?       @map("issued_at") @db.Timestamptz(3)
+  tenant               Tenant          @relation("Invoice_tenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  party                Party           @relation("Invoice_party", fields: [tenantId, partyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  creator              Membership      @relation("Invoice_creator", fields: [tenantId, creatorId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  journal              Journal?        @relation("Invoice_journal", fields: [tenantId, journalId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  series               DocumentSeries? @relation("Invoice_series", fields: [tenantId, seriesId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  invoiceLineAsInvoice InvoiceLine[]   @relation("InvoiceLine_invoice")
+  allocationAsInvoice  Allocation[]    @relation("Allocation_invoice")
+  fileAssetAsInvoice   FileAsset[]     @relation("FileAsset_invoice")
+
+  @@id([tenantId, id])
+  @@unique([tenantId, journalId])
+  @@unique([tenantId, seriesId, number])
+  @@index([tenantId, partyId, bookDate])
+  @@map("invoices")
+}
+
+/// Invoices | Detail | Frozen quantity, price and tax evidence for a sale
+model InvoiceLine {
+  id          String  @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String  @map("tenant_id") @db.Uuid
+  invoiceId   String  @map("invoice_id") @db.Uuid
+  lineNo      Int     @map("line_no")
+  description String
+  quantity    Decimal @db.Decimal(18, 4)
+  unitPrice   Decimal @map("unit_price") @db.Decimal(20, 6)
+  discount    Decimal @default(0) @db.Decimal(20, 2)
+  tax         Decimal @default(0) @db.Decimal(20, 2)
+  lineTotal   Decimal @map("line_total") @db.Decimal(20, 2)
+  tenant      Tenant  @relation("InvoiceLine_tenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  invoice     Invoice @relation("InvoiceLine_invoice", fields: [tenantId, invoiceId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([tenantId, id])
+  @@unique([tenantId, invoiceId, lineNo])
+  @@map("invoice_lines")
+}
+
+/// Expenses | Transaction master | Draft or posted cost and optional supplier obligation
+model Expense {
+  id                  String          @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId            String          @map("tenant_id") @db.Uuid
+  categoryId          String          @map("category_id") @db.Uuid
+  creatorId           String          @map("creator_id") @db.Uuid
+  supplierId          String?         @map("supplier_id") @db.Uuid
+  methodId            String?         @map("method_id") @db.Uuid
+  journalId           String?         @map("journal_id") @db.Uuid
+  bookDate            DateTime        @map("book_date") @db.Date
+  currency            String          @default("PKR") @db.Char(3)
+  amount              Decimal         @db.Decimal(20, 2)
+  description         String
+  version             Int             @default(1)
+  tenant              Tenant          @relation("Expense_tenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  category            ExpenseCategory @relation("Expense_category", fields: [tenantId, categoryId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  creator             Membership      @relation("Expense_creator", fields: [tenantId, creatorId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  supplier            Party?          @relation("Expense_supplier", fields: [tenantId, supplierId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  method              PaymentMethod?  @relation("Expense_method", fields: [tenantId, methodId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  journal             Journal?        @relation("Expense_journal", fields: [tenantId, journalId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  allocationAsExpense Allocation[]    @relation("Allocation_expense")
+
+  @@id([tenantId, id])
+  @@unique([tenantId, journalId])
+  @@index([tenantId, bookDate])
+  @@map("expenses")
+}
+
+/// Payments | Transaction master | Posted customer receipt or supplier disbursement
+model Payment {
+  id                  String        @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId            String        @map("tenant_id") @db.Uuid
+  partyId             String        @map("party_id") @db.Uuid
+  methodId            String        @map("method_id") @db.Uuid
+  journalId           String        @map("journal_id") @db.Uuid
+  direction           Direction
+  bookDate            DateTime      @map("book_date") @db.Date
+  currency            String        @default("PKR") @db.Char(3)
+  amount              Decimal       @db.Decimal(20, 2)
+  reference           String?
+  tenant              Tenant        @relation("Payment_tenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  party               Party         @relation("Payment_party", fields: [tenantId, partyId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  method              PaymentMethod @relation("Payment_method", fields: [tenantId, methodId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  journal             Journal       @relation("Payment_journal", fields: [tenantId, journalId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  allocationAsPayment Allocation[]  @relation("Allocation_payment")
+
+  @@id([tenantId, id])
+  @@unique([tenantId, journalId])
+  @@index([tenantId, partyId, bookDate])
+  @@map("payments")
+}
+
+/// Payments | Detail | Application or compensating release of payment capacity
+model Allocation {
+  id                 String      @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId           String      @map("tenant_id") @db.Uuid
+  paymentId          String      @map("payment_id") @db.Uuid
+  invoiceId          String?     @map("invoice_id") @db.Uuid
+  expenseId          String?     @map("expense_id") @db.Uuid
+  journalId          String      @map("journal_id") @db.Uuid
+  undoOfId           String?     @map("undo_of_id") @db.Uuid
+  amount             Decimal     @db.Decimal(20, 2)
+  tenant             Tenant      @relation("Allocation_tenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  payment            Payment     @relation("Allocation_payment", fields: [tenantId, paymentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  invoice            Invoice?    @relation("Allocation_invoice", fields: [tenantId, invoiceId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  expense            Expense?    @relation("Allocation_expense", fields: [tenantId, expenseId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  journal            Journal     @relation("Allocation_journal", fields: [tenantId, journalId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  undoOf             Allocation? @relation("Allocation_undoOf", fields: [tenantId, undoOfId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  allocationAsUndoOf Allocation? @relation("Allocation_undoOf")
+
+  @@id([tenantId, id])
+  @@unique([tenantId, undoOfId])
+  @@index([tenantId, paymentId])
+  @@index([tenantId, invoiceId])
+  @@index([tenantId, expenseId])
+  @@map("allocations")
+}
+
+/// Audit | Audit | Append-only tenant action outcome
+model AuditEvent {
+  id         String           @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String           @map("tenant_id") @db.Uuid
+  actorId    String?          @map("actor_id") @db.Uuid
+  intentId   String?          @map("intent_id") @db.Uuid
+  action     String
+  resource   String
+  resourceId String           @map("resource_id") @db.Uuid
+  requestId  String           @map("request_id") @db.Uuid
+  outcome    String
+  occurredAt DateTime         @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  tenant     Tenant           @relation("AuditEvent_tenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  actor      Membership?      @relation("AuditEvent_actor", fields: [tenantId, actorId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  intent     OperationIntent? @relation("AuditEvent_intent", fields: [tenantId, intentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([tenantId, id])
+  @@index([tenantId, occurredAt, id])
+  @@index([tenantId, intentId])
+  @@map("audit_events")
+}
+
+/// Audit | Audit | Append-only identity and platform action outcome
+model PlatformAudit {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  actorId    String?  @map("actor_id") @db.Uuid
+  action     String
+  resource   String
+  resourceId String   @map("resource_id") @db.Uuid
+  requestId  String   @map("request_id") @db.Uuid
+  outcome    String
+  occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  actor      User?    @relation("PlatformAudit_actor", fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([occurredAt, id])
+  @@map("platform_audit")
+}
+
+/// Infrastructure | Infrastructure | Committed tenant event for relay
+model OutboxEvent {
+  id               String           @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId         String           @map("tenant_id") @db.Uuid
+  intentId         String?          @map("intent_id") @db.Uuid
+  eventType        String           @map("event_type")
+  eventVersion     Int              @default(1) @map("event_version")
+  subjectId        String           @map("subject_id") @db.Uuid
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  availableAt      DateTime         @default(now()) @map("available_at") @db.Timestamptz(3)
+  leaseUntil       DateTime?        @map("lease_until") @db.Timestamptz(3)
+  publishedAt      DateTime?        @map("published_at") @db.Timestamptz(3)
+  attempts         Int              @default(0)
+  tenant           Tenant           @relation("OutboxEvent_tenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  intent           OperationIntent? @relation("OutboxEvent_intent", fields: [tenantId, intentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  deliveryAsEvent  Delivery[]       @relation("Delivery_event")
+  inboxItemAsEvent InboxItem[]      @relation("InboxItem_event")
+
+  @@id([tenantId, id])
+  @@index([tenantId, publishedAt, availableAt])
+  @@map("outbox_events")
+}
+
+/// Infrastructure | Detail | Logical effect receipt per event and destination
+model Delivery {
+  id          String      @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String      @map("tenant_id") @db.Uuid
+  eventId     String      @map("event_id") @db.Uuid
+  consumer    String
+  destination String
+  completedAt DateTime?   @map("completed_at") @db.Timestamptz(3)
+  tenant      Tenant      @relation("Delivery_tenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  event       OutboxEvent @relation("Delivery_event", fields: [tenantId, eventId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([tenantId, id])
+  @@unique([tenantId, eventId, consumer, destination])
+  @@map("deliveries")
+}
+
+/// Infrastructure | Global master | Versioned platform notice for eligible recipients
+model Announcement {
+  id                      String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  authorId                String      @map("author_id") @db.Uuid
+  title                   String
+  body                    String
+  publishedAt             DateTime?   @map("published_at") @db.Timestamptz(3)
+  archivedAt              DateTime?   @map("archived_at") @db.Timestamptz(3)
+  author                  User        @relation("Announcement_author", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  inboxItemAsAnnouncement InboxItem[] @relation("InboxItem_announcement")
+
+  @@map("announcements")
+}
+
+/// Infrastructure | Supporting | Tenant member's notice and read state
+model InboxItem {
+  id             String        @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String        @map("tenant_id") @db.Uuid
+  membershipId   String        @map("membership_id") @db.Uuid
+  announcementId String?       @map("announcement_id") @db.Uuid
+  eventId        String?       @map("event_id") @db.Uuid
+  readAt         DateTime?     @map("read_at") @db.Timestamptz(3)
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  tenant         Tenant        @relation("InboxItem_tenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  membership     Membership    @relation("InboxItem_membership", fields: [tenantId, membershipId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  announcement   Announcement? @relation("InboxItem_announcement", fields: [announcementId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  event          OutboxEvent?  @relation("InboxItem_event", fields: [tenantId, eventId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([tenantId, id])
+  @@unique([tenantId, membershipId, announcementId])
+  @@unique([tenantId, membershipId, eventId])
+  @@index([tenantId, membershipId, readAt])
+  @@map("inbox_items")
+}
+
+/// Infrastructure | Supporting | Authorized report snapshot request and cut-off
+model ExportRequest {
+  id                String      @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId          String      @map("tenant_id") @db.Uuid
+  actorId           String      @map("actor_id") @db.Uuid
+  reportKind        String      @map("report_kind")
+  filters           Json        @db.JsonB
+  cutoff            DateTime    @db.Timestamptz(3)
+  createdAt         DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  tenant            Tenant      @relation("ExportRequest_tenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  actor             Membership  @relation("ExportRequest_actor", fields: [tenantId, actorId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  fileAssetAsExport FileAsset[] @relation("FileAsset_export")
+
+  @@id([tenantId, id])
+  @@index([tenantId, actorId, createdAt])
+  @@map("export_requests")
+}
+
+/// Infrastructure | Supporting | Private generated document belonging to an invoice or export
+model FileAsset {
+  id        String         @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String         @map("tenant_id") @db.Uuid
+  invoiceId String?        @map("invoice_id") @db.Uuid
+  exportId  String?        @map("export_id") @db.Uuid
+  objectKey String         @map("object_key")
+  mime      String
+  bytes     BigInt
+  checksum  String
+  expiresAt DateTime?      @map("expires_at") @db.Timestamptz(3)
+  tenant    Tenant         @relation("FileAsset_tenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  invoice   Invoice?       @relation("FileAsset_invoice", fields: [tenantId, invoiceId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  export    ExportRequest? @relation("FileAsset_export", fields: [tenantId, exportId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([tenantId, id])
+  @@unique([objectKey])
+  @@index([tenantId, invoiceId])
+  @@index([tenantId, exportId])
+  @@map("file_assets")
+}

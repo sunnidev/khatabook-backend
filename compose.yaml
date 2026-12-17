@@ -1,0 +1,50 @@
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: khataflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?supply local administrator password}
+      MIGRATION_PASSWORD: ${MIGRATION_PASSWORD:?supply local migration password}
+      APPLICATION_PASSWORD: ${APPLICATION_PASSWORD:?supply distinct local runtime password}
+    ports:
+      - "127.0.0.1:${PG_LOCAL_PORT:-55432}:5432"
+    volumes:
+      - pg-data:/var/lib/postgresql
+      - ./scripts/local-roles.sql:/docker-entrypoint-initdb.d/10-roles.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "khataflow"]
+      interval: 4s
+      timeout: 3s
+      retries: 15
+  redis:
+    image: redis:8-alpine
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?supply local Redis password}
+    command: ["sh", "-ec", 'exec redis-server --requirepass "$$REDIS_PASSWORD" --maxmemory-policy noeviction']
+    ports:
+      - "127.0.0.1:${REDIS_LOCAL_PORT:-56379}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG']
+      interval: 4s
+      timeout: 3s
+      retries: 15
+  api:
+    profiles: [api]
+    image: khataflow-phase05-local:review
+    build: .
+    ports:
+      - "127.0.0.1:${API_LOCAL_PORT:-53000}:3000"
+    environment:
+      DATABASE_URL: postgresql://kf_application:${APPLICATION_PASSWORD}@postgres:5432/khataflow
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    stop_grace_period: 15s
+volumes:
+  pg-data:
+  redis-data:
