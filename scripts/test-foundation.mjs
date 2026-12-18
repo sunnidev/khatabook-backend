@@ -10,7 +10,7 @@ function docker(...args) {
   }).trim();
 }
 
-export async function runFoundation(appUrl, owner) {
+export async function withRedis(run) {
   const id = docker(
     'run',
     '--rm',
@@ -29,12 +29,20 @@ export async function runFoundation(appUrl, owner) {
     const address = docker('port', id, '6379/tcp');
     assert.match(address, /^127\.0\.0\.1:\d+$/);
     console.log(docker('exec', id, 'redis-server', '--version'));
+    await run('redis://' + address);
+  } finally {
+    docker('stop', '-t', '2', id);
+  }
+}
+
+export async function runFoundation(appUrl, owner) {
+  await withRedis(async (redisUrl) => {
     const marker = randomUUID();
     const env = {
       ...process.env,
       KF_FIXTURE: marker,
       KF_DATABASE: appUrl,
-      KF_REDIS: 'redis://' + address,
+      KF_REDIS: redisUrl,
     };
     delete env.DATABASE_URL;
     delete env.REDIS_URL;
@@ -49,7 +57,5 @@ export async function runFoundation(appUrl, owner) {
     );
     assert.equal(active.rows[0].n, 0);
     console.log('PASS all application connections released');
-  } finally {
-    docker('stop', '-t', '2', id);
-  }
+  });
 }

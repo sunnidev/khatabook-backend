@@ -2,7 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "KhataFlow API",
-    "version": "1.0.0"
+    "version": "1.0.0",
+    "description": "Operational GET only. No query fields or request body. Request target up to 2048 bytes, 20 query pairs, 16 KiB parser header limit. Parser failures can precede Problem Details. Use a trusted browser origin or omit Origin for non-browser clients."
   },
   "components": {
     "schemas": {}
@@ -35,25 +36,41 @@
             }
           },
           "400": {
-            "description": "Default Response",
+            "description": "Invalid request",
             "content": {
               "application/problem+json": {
                 "schema": {
                   "type": "object",
                   "properties": {
                     "type": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "urn:khataflow:invalid-input"
+                      ]
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "INVALID_REQUEST"
+                      ]
                     },
                     "title": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "Invalid request"
+                      ]
                     },
                     "status": {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
+                      "type": "number",
+                      "enum": [
+                        400
+                      ]
                     },
                     "detail": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "Check the request parameters."
+                      ]
                     },
                     "instance": {
                       "type": "string"
@@ -64,6 +81,123 @@
                   },
                   "required": [
                     "type",
+                    "code",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance",
+                    "requestId"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "urn:khataflow:forbidden"
+                      ]
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "ACTION_DENIED"
+                      ]
+                    },
+                    "title": {
+                      "type": "string",
+                      "enum": [
+                        "Forbidden"
+                      ]
+                    },
+                    "status": {
+                      "type": "number",
+                      "enum": [
+                        403
+                      ]
+                    },
+                    "detail": {
+                      "type": "string",
+                      "enum": [
+                        "This request is not permitted."
+                      ]
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "code",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance",
+                    "requestId"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "URI too long",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "urn:khataflow:uri"
+                      ]
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "URI_TOO_LONG"
+                      ]
+                    },
+                    "title": {
+                      "type": "string",
+                      "enum": [
+                        "URI too long"
+                      ]
+                    },
+                    "status": {
+                      "type": "number",
+                      "enum": [
+                        414
+                      ]
+                    },
+                    "detail": {
+                      "type": "string",
+                      "enum": [
+                        "Shorten the request target."
+                      ]
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "code",
                     "title",
                     "status",
                     "detail",
@@ -76,25 +210,41 @@
             }
           },
           "500": {
-            "description": "Default Response",
+            "description": "Internal server error",
             "content": {
               "application/problem+json": {
                 "schema": {
                   "type": "object",
                   "properties": {
                     "type": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "urn:khataflow:internal"
+                      ]
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "INTERNAL_ERROR"
+                      ]
                     },
                     "title": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "Internal server error"
+                      ]
                     },
                     "status": {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
+                      "type": "number",
+                      "enum": [
+                        500
+                      ]
                     },
                     "detail": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "The request could not be completed."
+                      ]
                     },
                     "instance": {
                       "type": "string"
@@ -105,6 +255,7 @@
                   },
                   "required": [
                     "type",
+                    "code",
                     "title",
                     "status",
                     "detail",
@@ -146,25 +297,41 @@
             }
           },
           "400": {
-            "description": "Default Response",
+            "description": "Invalid request",
             "content": {
               "application/problem+json": {
                 "schema": {
                   "type": "object",
                   "properties": {
                     "type": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "urn:khataflow:invalid-input"
+                      ]
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "INVALID_REQUEST"
+                      ]
                     },
                     "title": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "Invalid request"
+                      ]
                     },
                     "status": {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
+                      "type": "number",
+                      "enum": [
+                        400
+                      ]
                     },
                     "detail": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "Check the request parameters."
+                      ]
                     },
                     "instance": {
                       "type": "string"
@@ -175,6 +342,123 @@
                   },
                   "required": [
                     "type",
+                    "code",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance",
+                    "requestId"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "urn:khataflow:forbidden"
+                      ]
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "ACTION_DENIED"
+                      ]
+                    },
+                    "title": {
+                      "type": "string",
+                      "enum": [
+                        "Forbidden"
+                      ]
+                    },
+                    "status": {
+                      "type": "number",
+                      "enum": [
+                        403
+                      ]
+                    },
+                    "detail": {
+                      "type": "string",
+                      "enum": [
+                        "This request is not permitted."
+                      ]
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "code",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance",
+                    "requestId"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "URI too long",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "urn:khataflow:uri"
+                      ]
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "URI_TOO_LONG"
+                      ]
+                    },
+                    "title": {
+                      "type": "string",
+                      "enum": [
+                        "URI too long"
+                      ]
+                    },
+                    "status": {
+                      "type": "number",
+                      "enum": [
+                        414
+                      ]
+                    },
+                    "detail": {
+                      "type": "string",
+                      "enum": [
+                        "Shorten the request target."
+                      ]
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "code",
                     "title",
                     "status",
                     "detail",
@@ -187,25 +471,41 @@
             }
           },
           "500": {
-            "description": "Default Response",
+            "description": "Internal server error",
             "content": {
               "application/problem+json": {
                 "schema": {
                   "type": "object",
                   "properties": {
                     "type": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "urn:khataflow:internal"
+                      ]
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "INTERNAL_ERROR"
+                      ]
                     },
                     "title": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "Internal server error"
+                      ]
                     },
                     "status": {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
+                      "type": "number",
+                      "enum": [
+                        500
+                      ]
                     },
                     "detail": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "The request could not be completed."
+                      ]
                     },
                     "instance": {
                       "type": "string"
@@ -216,6 +516,7 @@
                   },
                   "required": [
                     "type",
+                    "code",
                     "title",
                     "status",
                     "detail",
@@ -228,25 +529,41 @@
             }
           },
           "503": {
-            "description": "Default Response",
+            "description": "Service unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {
                   "type": "object",
                   "properties": {
                     "type": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "urn:khataflow:unavailable"
+                      ]
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "DEPENDENCY_UNAVAILABLE"
+                      ]
                     },
                     "title": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "Service unavailable"
+                      ]
                     },
                     "status": {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
+                      "type": "number",
+                      "enum": [
+                        503
+                      ]
                     },
                     "detail": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "A required dependency is unavailable."
+                      ]
                     },
                     "instance": {
                       "type": "string"
@@ -257,6 +574,7 @@
                   },
                   "required": [
                     "type",
+                    "code",
                     "title",
                     "status",
                     "detail",
@@ -274,6 +592,7 @@
     "/api/v1": {
       "get": {
         "summary": "API identity",
+        "description": "Shared IP quota per fixed window. On 429 wait Retry-After seconds. Counter unavailable returns 503. Health GETs bypass quotas.",
         "responses": {
           "200": {
             "description": "Default Response",
@@ -305,25 +624,41 @@
             }
           },
           "400": {
-            "description": "Default Response",
+            "description": "Invalid request",
             "content": {
               "application/problem+json": {
                 "schema": {
                   "type": "object",
                   "properties": {
                     "type": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "urn:khataflow:invalid-input"
+                      ]
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "INVALID_REQUEST"
+                      ]
                     },
                     "title": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "Invalid request"
+                      ]
                     },
                     "status": {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
+                      "type": "number",
+                      "enum": [
+                        400
+                      ]
                     },
                     "detail": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "Check the request parameters."
+                      ]
                     },
                     "instance": {
                       "type": "string"
@@ -334,6 +669,7 @@
                   },
                   "required": [
                     "type",
+                    "code",
                     "title",
                     "status",
                     "detail",
@@ -345,26 +681,42 @@
               }
             }
           },
-          "500": {
-            "description": "Default Response",
+          "403": {
+            "description": "Forbidden",
             "content": {
               "application/problem+json": {
                 "schema": {
                   "type": "object",
                   "properties": {
                     "type": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "urn:khataflow:forbidden"
+                      ]
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "ACTION_DENIED"
+                      ]
                     },
                     "title": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "Forbidden"
+                      ]
                     },
                     "status": {
-                      "type": "integer",
-                      "minimum": -9007199254740991,
-                      "maximum": 9007199254740991
+                      "type": "number",
+                      "enum": [
+                        403
+                      ]
                     },
                     "detail": {
-                      "type": "string"
+                      "type": "string",
+                      "enum": [
+                        "This request is not permitted."
+                      ]
                     },
                     "instance": {
                       "type": "string"
@@ -375,6 +727,248 @@
                   },
                   "required": [
                     "type",
+                    "code",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance",
+                    "requestId"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "414": {
+            "description": "URI too long",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "urn:khataflow:uri"
+                      ]
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "URI_TOO_LONG"
+                      ]
+                    },
+                    "title": {
+                      "type": "string",
+                      "enum": [
+                        "URI too long"
+                      ]
+                    },
+                    "status": {
+                      "type": "number",
+                      "enum": [
+                        414
+                      ]
+                    },
+                    "detail": {
+                      "type": "string",
+                      "enum": [
+                        "Shorten the request target."
+                      ]
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "code",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance",
+                    "requestId"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "urn:khataflow:rate-limit"
+                      ]
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "RATE_LIMITED"
+                      ]
+                    },
+                    "title": {
+                      "type": "string",
+                      "enum": [
+                        "Too many requests"
+                      ]
+                    },
+                    "status": {
+                      "type": "number",
+                      "enum": [
+                        429
+                      ]
+                    },
+                    "detail": {
+                      "type": "string",
+                      "enum": [
+                        "Please try again later."
+                      ]
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "code",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance",
+                    "requestId"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the quota window resets",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "urn:khataflow:internal"
+                      ]
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "INTERNAL_ERROR"
+                      ]
+                    },
+                    "title": {
+                      "type": "string",
+                      "enum": [
+                        "Internal server error"
+                      ]
+                    },
+                    "status": {
+                      "type": "number",
+                      "enum": [
+                        500
+                      ]
+                    },
+                    "detail": {
+                      "type": "string",
+                      "enum": [
+                        "The request could not be completed."
+                      ]
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "code",
+                    "title",
+                    "status",
+                    "detail",
+                    "instance",
+                    "requestId"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "enum": [
+                        "urn:khataflow:unavailable"
+                      ]
+                    },
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "DEPENDENCY_UNAVAILABLE"
+                      ]
+                    },
+                    "title": {
+                      "type": "string",
+                      "enum": [
+                        "Service unavailable"
+                      ]
+                    },
+                    "status": {
+                      "type": "number",
+                      "enum": [
+                        503
+                      ]
+                    },
+                    "detail": {
+                      "type": "string",
+                      "enum": [
+                        "A required dependency is unavailable."
+                      ]
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "requestId": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "code",
                     "title",
                     "status",
                     "detail",

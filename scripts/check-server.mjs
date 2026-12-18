@@ -1,4 +1,5 @@
 // Run after build. Probe the two entry points without connecting to an existing database.
+import { withRedis } from './test-foundation.mjs';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { once } from 'node:events';
@@ -69,7 +70,11 @@ function start(args, extra) {
   };
 }
 try {
-  for (const extra of [{ DATABASE_URL: '' }, {}]) {
+  for (const extra of [
+    { DATABASE_URL: '' },
+    { CORS_ALLOWED_ORIGINS: 'https://' + secret + '@invalid.test' },
+    {},
+  ]) {
     const failure = start(['dist/src/server.js'], extra);
     assert.equal((await failure.ended)[0], 1);
     assert(!failure.logs().includes(secret));
@@ -77,35 +82,57 @@ try {
   console.log('PASS invalid configuration and occupied port fail safely');
   probe.close();
   await once(probe, 'close');
-  for (const dev of [true, false]) {
-    const args = dev
-      ? ['--env-file-if-exists=.env', '--watch', 'src/server.ts']
-      : ['dist/src/server.js'];
-    const run = start(['--import', pathToFileURL(hook).href, ...args], {
-      NODE_ENV: dev ? 'development' : 'production',
-    });
-    try {
-      await run.check('Listener started');
-      assert.equal((await fetch(base + '/health/live')).status, 200);
-      assert.equal((await fetch(base + '/docs/json')).status, dev ? 200 : 404);
-      if (dev) {
-        await appendFile(hook, '\n// watch probe\n');
-        await run.check('Listener started', 2);
-        assert.equal((await fetch(base + '/api/v1')).status, 200);
+  const deadline = start(
+    [
+      '--input-type=module',
+      '-e',
+      `
+    import {buildApp} from './dist/src/app.js';
+    import {loadConfig} from './dist/src/config/env.js';
+    import {installShutdown} from './dist/src/shared/shutdown.js';
+    const app=buildApp(loadConfig());
+    app.addHook('onClose',()=>new Promise(()=>{}));
+    await app.ready();
+    await installShutdown(app,100)();
+  `,
+    ],
+    { NODE_ENV: 'test' },
+  );
+  assert.equal((await deadline.ended)[0], 1);
+  assert(deadline.logs().includes('Shutdown deadline exceeded'));
+  console.log('PASS enforced shutdown deadline');
+  await withRedis(async (REDIS_URL) => {
+    for (const dev of [true, false]) {
+      const args = dev
+        ? ['--env-file-if-exists=.env', '--watch', 'src/server.ts']
+        : ['dist/src/server.js'];
+      const run = start(['--import', pathToFileURL(hook).href, ...args], {
+        REDIS_URL,
+        NODE_ENV: dev ? 'development' : 'production',
+      });
+      try {
+        await run.check('Listener started');
+        assert.equal((await fetch(base + '/health/live')).status, 200);
+        assert.equal((await fetch(base + '/docs/json')).status, dev ? 200 : 404);
+        if (dev) {
+          await appendFile(hook, '\n// watch probe\n');
+          await run.check('Listener started', 2);
+          assert.equal((await fetch(base + '/api/v1')).status, 200);
+        }
+        await writeFile(signal, dev ? 'SIGINT' : 'SIGTERM');
+        await run.check('Shutdown complete');
+        assert(!run.logs().includes(secret));
+        if (!dev) assert.equal((await run.ended)[0], 0);
+        console.log(
+          dev ? 'PASS development watch reload and SIGINT' : 'PASS compiled startup and SIGTERM',
+        );
+      } finally {
+        if (run.child.exitCode === null) run.child.kill();
+        await run.ended;
+        await unlink(signal).catch(() => {});
       }
-      await writeFile(signal, dev ? 'SIGINT' : 'SIGTERM');
-      await run.check('Shutdown complete');
-      assert(!run.logs().includes(secret));
-      if (!dev) assert.equal((await run.ended)[0], 0);
-      console.log(
-        dev ? 'PASS development watch reload and SIGINT' : 'PASS compiled startup and SIGTERM',
-      );
-    } finally {
-      if (run.child.exitCode === null) run.child.kill();
-      await run.ended;
-      await unlink(signal).catch(() => {});
     }
-  }
+  });
 } finally {
   if (probe.listening) probe.close();
   await unlink(hook);

@@ -1,0 +1,80 @@
+import fp from 'fastify-plugin';
+import helmet from '@fastify/helmet';
+import cors from '@fastify/cors';
+import { isIP } from 'node:net';
+import type { Config } from '../config/env.ts';
+import { origin, limits } from '../config/security.ts';
+import { problem } from '../shared/problems.ts';
+import { registerQuota } from './quota.ts';
+
+const headers = ['content-type', 'x-correlation-id'];
+export const securityPlugin = fp<{ config: Config }>(
+  async function security(app, { config: c }) {
+    await app.register(helmet, {
+      strictTransportSecurity: false,
+      frameguard: { action: 'deny' },
+      contentSecurityPolicy: {
+        useDefaults: false,
+        directives: {
+          defaultSrc: ["'none'"],
+          frameAncestors: ["'none'"],
+          baseUri: ["'none'"],
+          formAction: ["'none'"],
+        },
+      },
+    });
+    app.addHook('onRequest', async (req, reply) => {
+      reply
+        .header('vary', 'Origin')
+        .header('permissions-policy', 'camera=(), microphone=(), geolocation=()');
+      if (c.SECURITY_HSTS_ENABLED && req.protocol === 'https')
+        reply.header('strict-transport-security', 'max-age=31536000');
+      if (!isIP(req.ip) || req.ip.includes('%')) return problem(req, reply, 400);
+      if (Buffer.byteLength(req.url) > limits.url) return problem(req, reply, 414);
+      const query = req.url.indexOf('?');
+      if (query >= 0 && req.url.slice(query + 1).split('&').length > limits.queryPairs)
+        return problem(req, reply, 400);
+      const supplied = req.headers.origin;
+      if (supplied !== undefined && !c.CORS_ALLOWED_ORIGINS.includes(origin(supplied) ?? ''))
+        return problem(req, reply, 403);
+      if (req.method === 'OPTIONS') {
+        const requested = req.headers['access-control-request-headers'];
+        const method = req.headers['access-control-request-method'];
+        if (!supplied || !method) return problem(req, reply, 400);
+        if (
+          method !== 'GET' ||
+          (requested !== undefined &&
+            (typeof requested !== 'string' ||
+              requested.split(',').some((h) => !headers.includes(h.trim().toLowerCase()))))
+        )
+          return problem(req, reply, 403);
+      } else if (supplied && req.method !== 'GET') return problem(req, reply, 403);
+    });
+    await app.register(cors, {
+      origin(value, cb) {
+        cb(null, !!value && c.CORS_ALLOWED_ORIGINS.includes(origin(value) ?? ''));
+      },
+      methods: ['GET'],
+      allowedHeaders: headers,
+      exposedHeaders: ['x-request-id', 'x-correlation-id', 'retry-after'],
+      credentials: false,
+      strictPreflight: true,
+      preflightContinue: true,
+    });
+    await registerQuota(app, c);
+    app.addHook('onSend', async (req, reply, payload) => {
+      if (
+        c.SWAGGER_ENABLED &&
+        (req.routeOptions.url === '/docs/' || req.routeOptions.url === '/docs') &&
+        reply.statusCode === 200
+      ) {
+        reply.header(
+          'content-security-policy',
+          "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+        );
+      }
+      return payload;
+    });
+  },
+  { name: 'security', fastify: '5.x', dependencies: ['redis'] },
+);

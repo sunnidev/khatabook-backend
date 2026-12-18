@@ -1,13 +1,7 @@
 import { isIP } from 'node:net';
 import { z } from 'zod';
 
-const number = (fallback: number, max = 120000) =>
-  z
-    .string()
-    .regex(/^[1-9]\d*$/)
-    .transform(Number)
-    .pipe(z.int().min(1).max(max))
-    .default(fallback);
+import { security, positiveSetting as number } from './security.ts';
 function endpoint(kind: 'db' | 'redis') {
   return z.string().refine((value) => {
     try {
@@ -34,6 +28,7 @@ function endpoint(kind: 'db' | 'redis') {
 }
 const schema = z
   .object({
+    ...security,
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     HOST: z
       .string()
@@ -54,6 +49,11 @@ const schema = z
     PROBE_TIMEOUT_MS: number(1000, 10000),
     SHUTDOWN_MS: number(10000),
   })
+  .refine(
+    (v) =>
+      v.NODE_ENV !== 'production' || v.CORS_ALLOWED_ORIGINS.every((o) => o.startsWith('https://')),
+    { path: ['CORS_ALLOWED_ORIGINS'] },
+  )
   .transform((v) => ({
     ...v,
     SWAGGER_ENABLED:
@@ -67,7 +67,7 @@ export function loadConfig(input: NodeJS.ProcessEnv = process.env): Config {
   if (!result.success)
     throw new Error(
       'Invalid configuration fields: ' +
-        result.error.issues.map((i) => i.path.join('.')).join(', '),
+        [...new Set(result.error.issues.map((i) => i.path[0]))].join(', '),
     );
   return Object.freeze(result.data);
 }

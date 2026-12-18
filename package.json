@@ -19,7 +19,8 @@
     "lint:fix": "npm run lint -- --fix",
     "format": "prettier --write src tests *.config.js vitest.config.ts scripts/export-openapi.ts scripts/test-foundation.mjs scripts/check-server.mjs",
     "format:check": "prettier --check src tests *.config.js vitest.config.ts scripts/export-openapi.ts scripts/test-foundation.mjs scripts/check-server.mjs",
-    "test": "vitest run tests/unit tests/integration",
+    "test": "vitest run tests/unit tests/integration tests/security",
+    "test:security": "vitest run tests/security",
     "test:unit": "vitest run tests/unit",
     "test:integration": "vitest run tests/integration",
     "test:coverage": "npm test -- --coverage",
@@ -42,6 +43,9 @@
     "vitest": "5.1.2"
   },
   "dependencies": {
+    "@fastify/cors": "11.4.3",
+    "@fastify/helmet": "13.2.1",
+    "@fastify/rate-limit": "11.3.0",
     "@fastify/swagger": "9.10.0",
     "@fastify/swagger-ui": "6.1.5",
     "@prisma/adapter-pg": "7.10.1",

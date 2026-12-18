@@ -51,4 +51,18 @@ Backend npm lifecycle hooks remain disabled. The Prisma 7.10.1 configuration dep
 
 D-018 accepts the Fastify foundation. D-017 still governs the PKR database. The approved package-lock.json SHA-256 is `0A532FE821AE59B973E8637D22ACF3B071B5DD03187456830E74A047E0F00DC9`. Recheck the latest compatible stable releases before future installations. Keep installation hooks disabled and retain the scoped Effect override until an upstream resolution passes a clean install, both audit views and the database and application regressions.
 
-KI-012 also tracks the deprecated transitive abort controller, Prisma Studio tooling, lifecycle scripts and container supply chain. Dockerfile validation does not establish image safety. Production roles, proxy trust, forced shutdown expiry and recovery targets require separate evidence. Phase 06 is NOT_STARTED.
+KI-012 also tracks the deprecated transitive abort controller, Prisma Studio tooling, lifecycle scripts and container supply chain. Dockerfile validation does not establish image safety. Production roles, proxy trust and recovery targets require separate evidence. Forced shutdown expiry passed in a local child process.
+
+
+## Phase 06 workflow
+
+Run npm.cmd run openapi before the integration comparison, npm.cmd run test:security for the boundary checks and npm.cmd run check for the full fast gate. npm.cmd run test:server now requires Docker and creates an isolated Redis because the version endpoint and development Swagger are quota-protected. Use a healthy Redis for manual testing. An early 503 during connection startup can clear on subsequent readiness checks. Wait for /health/ready before admitting traffic.
+
+The reviewed backend lock SHA-256 is BD66C1B5EE13AE1DE08E8816EAC955609412D2FB24F23667E7E96F754C5BF462. Keep installation scripts disabled. Both npm audits returned zero findings. The container supply chain has an independent gate. See [security configuration](SECURITY.md).
+
+
+**Phase 06 · COMPLETED** · [KI-013](SECURITY.md) RESOLVED. The owner approved D-019–021 for development on 2026-12-18 and D-022 with conditions. KI-014 remains open for production.
+
+Run node scripts/check-container.mjs NAME:TAG from backend after db:generate against an explicitly built local tag. The check creates and removes only a unique disposable Compose project, uses host Prisma for migration and stops and restores its own PostgreSQL and Redis. Keep the scanner separate from timing-sensitive tests. The API image runs Node without package managers.
+
+The development baseline covers 77 fast and nine isolated live cases. Recheck [KI-014](SECURITY.md) before authentication or dependency changes. Rebuild and retest each release candidate.

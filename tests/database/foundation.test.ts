@@ -1,3 +1,5 @@
+import { setTimeout as wait } from 'node:timers/promises';
+import { databaseError } from '../../src/infrastructure/database/errors.ts';
 import { expect, it, beforeAll, afterAll, vi } from 'vitest';
 import { Redis } from 'ioredis';
 import { buildApp } from '../../src/app.ts';
@@ -126,6 +128,46 @@ it('opens and closes a dedicated BullMQ producer without jobs or workers', async
   } finally {
     await queue.close();
   }
+});
+it('shares one expiring window across independent servers and isolates groups', async () => {
+  const settings = loadConfig({
+    ...env,
+    RATE_LIMIT_MAX: '2',
+    RATE_LIMIT_WINDOW_MS: '2000',
+    RATE_LIMIT_NAMESPACE: 'distributed',
+  });
+  const a = buildApp(settings),
+    b = buildApp(settings);
+  try {
+    await Promise.all([a.ready(), b.ready()]);
+    const replies = await Promise.all([
+      a.inject('/api/v1'),
+      b.inject('/api/v1'),
+      a.inject('/api/v1'),
+    ]);
+    expect(replies.map((r) => r.statusCode).sort()).toEqual([200, 200, 429]);
+    expect((await b.inject('/api/v1')).headers['retry-after']).toMatch(/^[12]$/);
+    expect((await b.inject('/missing')).statusCode).toBe(404);
+    expect((await b.inject({ url: '/api/v1', remoteAddress: '192.0.2.19' })).statusCode).toBe(200);
+    const keys = await inspector.keys('distributed:test:quota:version:*');
+    expect(keys).toHaveLength(2);
+    for (const key of keys) {
+      expect(key).toMatch(/:version:[a-f0-9]{64}$/);
+      expect(await inspector.pttl(key)).toBeGreaterThan(0);
+    }
+    await wait(2100);
+    expect((await b.inject('/api/v1')).statusCode).toBe(200);
+  } finally {
+    await Promise.all([a.close(), b.close()]);
+  }
+});
+it('translates a scoped miss from a real tenant transaction without returning the cause', async () => {
+  const error: unknown = await app.database
+    .withTenant(first, (tx) => tx.party.findFirstOrThrow({ where: second }))
+    .catch((e: unknown) => e);
+  const safe = databaseError(error, 'scoped-lookup');
+  expect(safe.status).toBe(404);
+  expect(safe.message).toBe('RESOURCE_UNAVAILABLE');
 });
 it('closes both resource plugins through the shutdown path', async () => {
   const stop = installShutdown(app, 5000);

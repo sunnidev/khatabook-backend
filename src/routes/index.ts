@@ -9,7 +9,12 @@ import { readiness } from '../modules/health/probes.ts';
 import { problem, problemContent } from '../shared/problems.ts';
 export const prefix = '/api/v1';
 const querystring = z.strictObject({});
-const errors = { 400: problemContent, 500: problemContent };
+const errors = {
+  400: problemContent(400),
+  403: problemContent(403),
+  414: problemContent(414),
+  500: problemContent(500),
+};
 export function routes(app: FastifyInstance, timeout: number) {
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
@@ -35,7 +40,7 @@ export function routes(app: FastifyInstance, timeout: number) {
         response: {
           200: z.strictObject({ status: z.literal('ready') }),
           ...errors,
-          503: problemContent,
+          503: problemContent(503),
         },
       },
     },
@@ -49,9 +54,13 @@ export function routes(app: FastifyInstance, timeout: number) {
     {
       schema: {
         summary: 'API identity',
+        description:
+          'Shared IP quota per fixed window. On 429 wait Retry-After seconds. Counter unavailable returns 503. Health GETs bypass quotas.',
         querystring,
         response: {
           200: z.strictObject({ name: z.literal('KhataFlow'), version: z.literal('v1') }),
+          429: problemContent(429),
+          503: problemContent(503),
           ...errors,
         },
       },

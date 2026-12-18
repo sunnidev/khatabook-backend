@@ -22,4 +22,14 @@ This repository now owns the Prisma 7.10.1 schema, migrations, lockfile and synt
 
 The backend now has a port-free Fastify factory, a compiled Node listener, scoped Prisma transactions, Redis readiness and an opt-in BullMQ producer. See the [checkout workflow](docs/DEVELOPMENT.md) and [operational contract](docs/openapi.json). Start with npm ci --ignore-scripts, npm run db:generate and npm run check. The test:infra suite launches its own disposable infrastructure. No business endpoint or worker is enabled. Central review records are maintained separately in the workspace docs/backend and docs/phases/phase-05 directories.
 
-The owner approved D-018 on 2026-12-17 for development. Preserve D-017, the pinned lockfile and disabled installation hooks. KI-011 is resolved for this revision. KI-012 remains open for dependency and image monitoring. Phase 06 awaits a separate prompt. Authentication belongs to Phase 07.
+The owner approved D-018 on 2026-12-17 for development. Preserve D-017, the pinned lockfile and disabled installation hooks. KI-011 is resolved for this revision. KI-012 remains open for dependency and image monitoring. Phase 06 was subsequently authorized. Authentication belongs to Phase 07.
+
+
+## Phase 06 · COMPLETED
+
+Follow [security configuration and verification](docs/SECURITY.md) before running the [development workflow](docs/DEVELOPMENT.md). Redis is now required for quota-protected traffic, including API identity and development Swagger. Browser origins and proxy networks default to empty. No authentication or tenant API is enabled. Keep Phase 07 on hold.
+
+
+**Phase 06 · COMPLETED** · [KI-013](docs/SECURITY.md) RESOLVED. The owner approved D-019–021 for development on 2026-12-18 and D-022 with conditions. KI-014 remains open for production.
+
+Use node scripts/check-container.mjs NAME:TAG after generation and local image build. Run migrations from the host. The final runtime starts via Node. See [security review](docs/SECURITY.md).

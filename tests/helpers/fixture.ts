@@ -18,6 +18,10 @@ export function fixtures(): Resources {
         throw Error('unexpected query');
       },
     },
-    cache: { ready: vi.fn().mockResolvedValue(true), close: vi.fn().mockResolvedValue(undefined) },
+    cache: {
+      count: vi.fn().mockResolvedValue({ current: 1, ttl: 60000 }),
+      ready: vi.fn().mockResolvedValue(true),
+      close: vi.fn().mockResolvedValue(undefined),
+    },
   };
 }
