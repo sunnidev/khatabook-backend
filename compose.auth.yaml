@@ -1,0 +1,18 @@
+# Development overlay. Only for a fresh isolated project initialized with IDENTITY_PASSWORD.
+services:
+  api:
+    volumes:
+      - type: bind
+        source: ${AUTH_KEYS_PATH:?supply the path to a disposable key bundle}
+        target: /run/auth/keys.json
+        read_only: true
+    environment:
+      AUTH_ENABLED: 'true'
+      AUTH_KEYS_PATH: /run/auth/keys.json
+      IDENTITY_DATABASE_URL: postgresql://kf_identity:${IDENTITY_PASSWORD:?supply a separate identity password}@postgres:5432/khataflow
+      AUTH_WEB_ORIGIN: ${AUTH_WEB_ORIGIN:?supply a trusted HTTPS origin}
+      AUTH_ISSUER: ${AUTH_ISSUER:?supply a trusted issuer}
+      AUTH_WEB_AUDIENCE: business-web
+      AUTH_MOBILE_AUDIENCE: business-mobile
+      AUTH_PLATFORM_AUDIENCE: platform-web
+      AUTH_LOCAL_MAIL_PORT: 8025

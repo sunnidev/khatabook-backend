@@ -9,9 +9,44 @@ export const problemSchema = z.strictObject({
   instance: z.string(),
   requestId: z.string(),
 });
-export function problemContent(status: Status) {
+const guidance = {
+  email: 'Enter a valid email address.',
+  password: 'Check the password requirements.',
+  currentPassword: 'Supply the current password.',
+  newPassword: 'Use a less common passphrase of 15 to 256 characters.',
+  proof: 'Supply a correctly formatted proof.',
+  refreshToken: 'Supply a correctly formatted refresh credential.',
+} as const;
+const field = z.enum([
+  'email',
+  'password',
+  'currentPassword',
+  'newPassword',
+  'proof',
+  'refreshToken',
+]);
+const fieldErrors = z.array(z.strictObject({ field, message: z.string() }));
+function invalidFields(error: unknown) {
+  if (
+    !(error instanceof Error) ||
+    !('validationContext' in error) ||
+    error.validationContext !== 'body' ||
+    !('validation' in error)
+  )
+    return;
+  const issues = z.array(z.object({ instancePath: z.string() })).safeParse(error.validation);
+  if (!issues.success) return;
+  const fields = field.options.filter((name) =>
+    issues.data.some((issue) => issue.instancePath === '/' + name),
+  );
+  return fields.length
+    ? fields.map((name) => ({ field: name, message: guidance[name] }))
+    : undefined;
+}
+export function problemContent(status: Status, allowFields = false) {
   const [name, code, title, detail] = faults[status];
   const schema = problemSchema.extend({
+    ...(allowFields && status === 400 ? { fields: fieldErrors.optional() } : {}),
     type: z.literal('urn:khataflow:' + name),
     code: z.literal(code),
     title: z.literal(title),
@@ -53,7 +88,12 @@ export class ApplicationError extends Error {
   }
 }
 
-export function problem(req: FastifyRequest, reply: FastifyReply, status: Status) {
+export function problem(
+  req: FastifyRequest,
+  reply: FastifyReply,
+  status: Status,
+  fields?: z.infer<typeof fieldErrors>,
+) {
   const [name, code, title, detail] = faults[status];
   if (status === 401) reply.header('www-authenticate', 'Bearer');
   const log = status >= 500 ? 'error' : 'warn';
@@ -72,6 +112,7 @@ export function problem(req: FastifyRequest, reply: FastifyReply, status: Status
       code,
       instance: 'urn:uuid:' + req.id,
       requestId: req.id,
+      ...(status === 400 && fields ? { fields } : {}),
     });
 }
 
@@ -95,5 +136,12 @@ function classify(error: unknown): Status {
 }
 export function registerErrors(app: FastifyInstance) {
   app.setNotFoundHandler((req, reply) => problem(req, reply, 404));
-  app.setErrorHandler((error, req, reply) => problem(req, reply, classify(error)));
+  app.setErrorHandler((error, req, reply) => {
+    const status = classify(error);
+    const fields =
+      status === 400 && req.routeOptions.url?.startsWith('/api/v1/auth/')
+        ? invalidFields(error)
+        : undefined;
+    return problem(req, reply, status, fields);
+  });
 }

@@ -47,9 +47,9 @@ try {
   started=true;
   const admin=await connect(url('fixture_admin',password,'postgres'));
   const pass={};
-  for(const role of ['kf_migrator','kf_application','kf_worker']){
+  for(const role of ['kf_migrator','kf_application','kf_worker',...(process.argv.includes('--auth')?['kf_identity']:[])]){
     pass[role]=secret();
-    await admin.query('CREATE ROLE '+role+' LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD \''+pass[role]+'\'');
+    await admin.query('CREATE ROLE '+role+(role==='kf_identity'?' NOINHERIT':'')+' LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD \''+pass[role]+'\'');
   }
   await admin.query('CREATE DATABASE '+database+' OWNER kf_migrator');
   const migrationUrl=url('kf_migrator',pass.kf_migrator);
@@ -65,6 +65,17 @@ try {
     await owner.query(fs.readFileSync(path.join(root,'prisma/seed',file+'.sql'),'utf8'));
   }
   console.log('PASS reference and two-business fixtures loaded twice');
+  if(process.argv.includes('--auth')){
+    const {withRedis}=await import('./test-foundation.mjs')
+    await owner.query(fs.readFileSync(path.join(root,'prisma/access/identity.sql'),'utf8'))
+    await withRedis(async redis=>{
+      const env={...process.env,KF_AUTH_TEST:url('kf_identity',pass.kf_identity),KF_AUTH_OWNER:migrationUrl,KF_AUTH_APP:url('kf_application',pass.kf_application),KF_AUTH_REDIS:redis};
+      delete env.DATABASE_URL;delete env.IDENTITY_DATABASE_URL;delete env.REDIS_URL;
+      execFileSync(process.execPath,['node_modules/vitest/vitest.mjs','run','tests/auth',...(process.argv.includes('--combined') ? ['tests/unit','tests/integration','tests/security'] : []),'--coverage','--no-file-parallelism'],{env,stdio:'inherit',timeout:240000,windowsHide:true})
+    })
+    assert.equal((await owner.query("SELECT count(*)::int AS n FROM pg_stat_activity WHERE usename='kf_identity'")).rows[0].n,0)
+    console.log('PASS identity pool released')
+  }
   if(process.argv.includes('--foundation')){
     const {runFoundation}=await import('./test-foundation.mjs');
     await runFoundation(url('kf_application',pass.kf_application),owner);

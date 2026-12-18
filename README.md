@@ -1,5 +1,11 @@
 # KhataFlow backend
 
+## Phase 07 · Ordinary account authentication
+
+See [standalone setup](docs/AUTHENTICATION.md) and [enabled OpenAPI](docs/openapi.json). `AUTH_ENABLED` defaults off. The development profile adds 14 routes alongside the three operational GETs (17 operations total; OpenAPI SHA-256 `A845AF32D4B3CC43BD7C23878FAA96E2023E7323885FEA18E87E4078C9591734`) with verified login, separate web and native transport, password recovery, replay detection and personal sessions. Run `npm run test:auth` against disposable fixtures.
+
+**Phase 07 · COMPLETED · Owner-approved 2026-12-18 (local development and isolated testing only).** The owner approved the ordinary global identity and session management implementation, retained `D-023` (53 exact column/action pairs on `kf_identity`; no expansion) and approved 15 named development-only defaults from `D-024`–`D-027`. Remaining policies inside `D-024`–`D-027`, the `NFR-SEC-003` login rate-limit variance (counting successes vs failures only), the `API-001` natural-key registration interpretation and the `API-012` route path remain open proposals (in the full workspace see `../docs/DECISION_LOG.md` and `../docs/phases/phase-07/SUMMARY.md`; a standalone checkout excludes central files under `D-013`). Pinned `package-lock.json` SHA-256 is `583D92E57BF6E29C0C1E41CB5808A51AE392435AADD83B99314018EB3EB7F10D` (keep `ignore-scripts=true` and the scoped `@prisma/config@7.10.1` → `effect@3.22.6` override). No tenant access, privileged operator sign-in (`API-006`), external mail, unrestricted database privileges or production approval. `KI-012`, `KI-014` (211 Debian OS matches, 114 advisory IDs, 4 Critical, 34 High, 0 listed fixes; separate from 0/0 npm audit results) and `KI-015` remain open. Phase 08 is `NOT_STARTED`.
+
 This repository owns the Fastify REST API, Prisma access to PostgreSQL, tenant authorization and authoritative financial posting for the web and mobile clients. The approved Phase 01 deliverable is a planning baseline. See the [development guide](docs/DEVELOPMENT.md) for local startup and verification.
 
 Maintain API-specific setup, configuration, migration, test and deployment instructions here as those capabilities are implemented. The backend owns its dependencies, lockfile, environment and deployment workflow. In the full KhataFlow workspace, project requirements, architecture and phase records are in the sibling workspace directory `../docs/`. Outstanding accounting policies remain provisional.
@@ -27,7 +33,7 @@ The owner approved D-018 on 2026-12-17 for development. Preserve D-017, the pinn
 
 ## Phase 06 · COMPLETED
 
-Follow [security configuration and verification](docs/SECURITY.md) before running the [development workflow](docs/DEVELOPMENT.md). Redis is now required for quota-protected traffic, including API identity and development Swagger. Browser origins and proxy networks default to empty. No authentication or tenant API is enabled. Keep Phase 07 on hold.
+Follow [security configuration and verification](docs/SECURITY.md) before running the [development workflow](docs/DEVELOPMENT.md). Redis is now required for quota-protected traffic, including API identity and development Swagger. Browser origins and proxy networks default to empty. The Phase 06 profile contains no identity or tenant API.
 
 
 **Phase 06 · COMPLETED** · [KI-013](docs/SECURITY.md) RESOLVED. The owner approved D-019–021 for development on 2026-12-18 and D-022 with conditions. KI-014 remains open for production.

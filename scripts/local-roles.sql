@@ -7,3 +7,9 @@ REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 GRANT CREATE ON DATABASE khataflow TO kf_migrator;
 GRANT USAGE, CREATE ON SCHEMA public TO kf_migrator;
 GRANT USAGE ON SCHEMA public TO kf_application;
+\getenv identity IDENTITY_PASSWORD
+SELECT length(:'identity') > 0 AS use_identity \gset
+\if :use_identity
+CREATE ROLE kf_identity LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'identity';
+GRANT CONNECT ON DATABASE khataflow TO kf_identity;
+\endif

@@ -1,8 +1,11 @@
+import { temporaryKeys } from '../tests/helpers/keys.ts';
 import { writeFile } from 'node:fs/promises';
 import { buildApp } from '../src/app.ts';
 import { loadConfig } from '../src/config/env.ts';
+const keys = temporaryKeys();
 const app = buildApp(
   loadConfig({
+    ...keys.env,
     NODE_ENV: 'test',
     SWAGGER_ENABLED: 'true',
     DATABASE_URL: 'postgresql://kf_application:' + crypto.randomUUID() + '@127.0.0.1/offline',
@@ -17,5 +20,6 @@ try {
     JSON.stringify(app.swagger(), null, 2) + '\n',
   );
 } finally {
+  keys.close();
   await app.close();
 }

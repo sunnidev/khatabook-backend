@@ -1,5 +1,9 @@
 # KhataFlow backend operations
 
+## Enable local accounts
+
+Follow [authentication setup](AUTHENTICATION.md) before creating a fresh volume if you need identity access. Keep the default setup below for operational endpoints alone. Add npm run test:auth, node scripts/test-database.mjs --auth --combined and node scripts/benchmark-argon.mjs for live HTTP, integrated coverage and host hash measurements. Use node scripts/check-container.mjs NAME:TAG --auth to verify the extra Compose profile.
+
 Use Node 24 LTS (24.24.0 verified), npm 11.21.3, PostgreSQL 18 tools and Docker with Linux containers. Work inside the backend checkout. Use npm.cmd in PowerShell if script execution policy blocks npm.ps1. The API and CLI read process variables separately.
 
 ```powershell
@@ -41,7 +45,7 @@ Open http://127.0.0.1:3000/health/ready and /docs/ in development. For a compile
 
 ## Boundaries for a standalone checkout
 
-Only GET /health/live, /health/ready and /api/v1 are implemented. Both infrastructure probes are required for readiness. Expected results are 200 with status live or ready, and 503 Problem Details for dependency failure. Use the [actual OpenAPI](openapi.json) and [database guide](DATABASE.md). npm run openapi updates the snapshot. The development UI is under /docs/. Production disables it.
+With authentication disabled only GET /health/live, /health/ready and /api/v1 are registered. Both infrastructure probes are required for readiness. Expected results are 200 with status live or ready, and 503 Problem Details for dependency failure. Use the [actual OpenAPI](openapi.json) and [database guide](DATABASE.md). npm run openapi updates the snapshot. The development UI is under /docs/. Production disables it.
 
 src/app.ts builds Fastify without listening. src/server.ts starts the listener. The database plugin owns Prisma and pg. Supply a restricted kf_application account with forced row security, no owner membership, DDL, verifier or truncate access. Only a trusted, verified tenant may enter withTenant. It uses serializable transactions and transaction-local scope. Do not expose raw clients, use migration credentials or trust tenant headers. Future identity, grants and account mapping require separate approval.
 

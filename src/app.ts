@@ -1,3 +1,5 @@
+import { authRoutes } from './modules/auth/routes.ts';
+import type { Transport } from './modules/auth/mail.ts';
 import { randomUUID } from 'node:crypto';
 import Fastify, { LogController, type FastifyBaseLogger } from 'fastify';
 import swagger from '@fastify/swagger';
@@ -14,7 +16,7 @@ import { routes } from './routes/index.ts';
 
 export function buildApp(
   config: Config,
-  resources: Partial<Resources> = {},
+  resources: Partial<Resources> & { mail?: Transport } = {},
   stream?: DestinationStream,
 ) {
   const secrets = [
@@ -22,6 +24,13 @@ export function buildApp(
     'cookie',
     'cookies',
     'password',
+    'currentPassword',
+    'newPassword',
+    'proof',
+    'digest',
+    'csrfToken',
+    'privateKey',
+    'IDENTITY_DATABASE_URL',
     'passwordHash',
     'password_hash',
     'apiKey',
@@ -95,11 +104,18 @@ export function buildApp(
     app.register(swagger, {
       openapi: {
         openapi: '3.1.0',
+        components: {
+          securitySchemes: {
+            bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+            webAccess: { type: 'apiKey', in: 'cookie', name: '__Host-kf-access' },
+            webRefresh: { type: 'apiKey', in: 'cookie', name: '__Secure-kf-refresh' },
+          },
+        },
         info: {
           title: 'KhataFlow API',
           version: '1.0.0',
           description:
-            'Operational GET only. No query fields or request body. Request target up to 2048 bytes, 20 query pairs, 16 KiB parser header limit. Parser failures can precede Problem Details. Use a trusted browser origin or omit Origin for non-browser clients.',
+            'Operational GETs accept no query fields or request body. Request target up to 2048 bytes, 20 query pairs, 16 KiB parser header limit. Parser failures can precede Problem Details. Use a trusted browser origin or omit Origin for non-browser clients.',
         },
       },
       transform: jsonSchemaTransform,
@@ -116,14 +132,43 @@ export function buildApp(
             },
           };
         }
+        for (const [url, path] of Object.entries(spec.paths ?? {})) {
+          if (!path || !url.startsWith('/api/v1/')) continue;
+          for (const op of [path.get, path.post, path.delete]) {
+            if (!op) continue;
+            const rate = op.responses?.['429'];
+            if (rate && !('$ref' in rate))
+              rate.headers = {
+                'Retry-After': {
+                  description: 'Wait seconds',
+                  schema: { type: 'integer', minimum: 1 },
+                },
+              };
+            op.parameters ??= [];
+            op.parameters.push({
+              name: 'X-KF-Client',
+              in: 'header',
+              description: 'Required for native business clients only',
+              schema: { type: 'string', enum: ['mobile'] },
+            });
+            if (url.endsWith('/csrf')) op.parameters.pop();
+            if (op !== path.get)
+              op.parameters.push({
+                name: 'X-CSRF-Token',
+                in: 'header',
+                description: 'Required for all web mutations',
+                schema: { type: 'string' },
+              });
+          }
+        }
         return spec;
       },
     });
     app.register(swaggerUI, { routePrefix: '/docs' });
   }
-  app.register((instance, _opts, done) => {
+  app.register(async (instance) => {
     routes(instance, config.PROBE_TIMEOUT_MS);
-    done();
+    await authRoutes(instance, config, resources.mail);
   });
   return app;
 }

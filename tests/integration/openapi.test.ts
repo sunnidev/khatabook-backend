@@ -1,9 +1,11 @@
+import { temporaryKeys } from '../helpers/keys.ts';
 import { readFile } from 'node:fs/promises';
 import { expect, it } from 'vitest';
 import { buildApp } from '../../src/app.ts';
 import { config, fixtures } from '../helpers/fixture.ts';
 it('serves the exported contract with quota and failure schemas and local UI assets', async () => {
-  const app = buildApp(config({ NODE_ENV: 'development' }), fixtures());
+  const keys = temporaryKeys();
+  const app = buildApp(config({ ...keys.env, NODE_ENV: 'development' }), fixtures());
   try {
     const spec = await app.inject('/docs/json');
     expect(spec.json<unknown>()).toEqual(JSON.parse(await readFile('docs/openapi.json', 'utf8')));
@@ -25,6 +27,7 @@ it('serves the exported contract with quota and failure schemas and local UI ass
     expect(spec.body).not.toMatch(/redis:|postgresql:|DATABASE_URL|REDIS_URL/);
     expect((await app.inject('/docs/static/swagger-initializer.js')).statusCode).toBe(200);
   } finally {
+    keys.close();
     await app.close();
   }
 });

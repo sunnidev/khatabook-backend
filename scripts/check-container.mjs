@@ -1,3 +1,4 @@
+import { temporaryKeys } from '../tests/helpers/keys.ts';
 // Run from this checkout after db:generate. Use a local image built from this Dockerfile.
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -27,10 +28,12 @@ async function port() {
   ports.add(value);
   return String(value);
 }
+const auth = process.argv.includes('--auth');
 const env = {
   ...process.env,
   COMPOSE_DISABLE_ENV_FILE: '1',
   COMPOSE_PROFILES: 'api',
+  IDENTITY_PASSWORD: auth ? token() : '',
   POSTGRES_PASSWORD: token(),
   MIGRATION_PASSWORD: token(),
   APPLICATION_PASSWORD: token(),
@@ -46,6 +49,7 @@ const env = {
 };
 const secondPort = await port();
 const secrets = [
+  ...(auth ? [env.IDENTITY_PASSWORD] : []),
   env.POSTGRES_PASSWORD,
   env.MIGRATION_PASSWORD,
   env.APPLICATION_PASSWORD,
@@ -70,7 +74,17 @@ function run(exe, args, extra = {}) {
 }
 const docker = (...args) => run('docker', args);
 const compose = (...args) =>
-  docker('compose', '--project-name', project, '-f', 'compose.yaml', '--profile', 'api', ...args);
+  docker(
+    'compose',
+    '--project-name',
+    project,
+    '-f',
+    'compose.yaml',
+    ...(auth ? ['-f', 'compose.auth.yaml'] : []),
+    '--profile',
+    'api',
+    ...args,
+  );
 const expected = docker('image', 'inspect', '-f', '{{.Id}}', image);
 const label = 'label=com.docker.compose.project=' + project;
 function emptyProject() {
@@ -156,6 +170,7 @@ async function provision() {
   await client.connect();
   try {
     await client.query(readFileSync('scripts/local-grants.sql', 'utf8'));
+    if (auth) await client.query(readFileSync('prisma/access/identity.sql', 'utf8'));
     for (const id of tenants) {
       await client.query('BEGIN');
       await client.query("SELECT set_config('khata.tenant_id',$1,true)", [id]);
@@ -207,6 +222,14 @@ async function quota() {
 }
 emptyProject();
 console.log('Disposable project', project, expected);
+const keys = auth ? temporaryKeys() : undefined;
+if (keys)
+  Object.assign(env, {
+    AUTH_KEYS_PATH: keys.env.AUTH_KEYS_PATH,
+    AUTH_ISSUER: keys.env.AUTH_ISSUER,
+    AUTH_WEB_ORIGIN: origin,
+  });
+process.once('exit', () => keys?.close());
 compose('config', '--quiet');
 let peer;
 try {
@@ -270,24 +293,91 @@ try {
   await wait(5200);
   await request(version, 200);
   console.log('PASS shared budget, client separation and expiration');
+  let pair;
+  async function identity(host, path, status, payload, bearer) {
+    const response = await fetch(host + '/api/v1/' + path, {
+      method: payload ? 'POST' : 'GET',
+      headers: {
+        'x-kf-client': 'mobile',
+        ...(payload ? { 'content-type': 'application/json' } : {}),
+        ...(bearer ? { authorization: 'Bearer ' + bearer } : {}),
+      },
+      body: payload ? JSON.stringify(payload) : undefined,
+      signal: AbortSignal.timeout(4500),
+    });
+    assert.equal(response.status, status, path + ' HTTP ' + response.status);
+    const text = await response.text();
+    if (status >= 400) {
+      noSecrets(text);
+      assert.equal(JSON.parse(text).code, 'DEPENDENCY_UNAVAILABLE');
+    }
+    return JSON.parse(text);
+  }
+  if (auth) {
+    // A loopback-only in-memory mail catcher in this disposable container, never in the image.
+    docker(
+      'exec',
+      '-d',
+      api,
+      'node',
+      '-e',
+      `
+ let proof
+ require('node:http').createServer(async(q,r)=>{
+ if(q.method==='POST'){let data='';for await(const b of q)data+=b;proof=JSON.parse(data).proof;r.end()}
+ else{r.end(proof||'');proof=undefined}
+ }).listen(8025,'127.0.0.1')`,
+    );
+    await wait(1100);
+    const account = { email: token() + '@example.test', password: token() };
+    secrets.push(account.password);
+    await identity(base, 'auth/registrations', 200, account);
+    const proof = docker(
+      'exec',
+      api,
+      'node',
+      '-e',
+      "fetch('http://127.0.0.1:8025',{signal:AbortSignal.timeout(3000)}).then(r=>r.text()).then(p=>process.stdout.write(p))",
+    );
+    assert.ok(/^[\w-]{43}$/.test(proof));
+    secrets.push(proof);
+    await identity(base, 'auth/verifications', 200, { proof });
+    pair = await identity(second, 'auth/sessions', 200, account);
+    secrets.push(pair.refreshToken, pair.accessToken);
+    await identity(base, 'me', 200, undefined, pair.accessToken);
+    await wait(5200);
+    console.log('PASS native password, local delivery, two-instance identity and JWT');
+  }
   compose('stop', 'redis');
   await request(live, 200);
   await request('/health/ready', 503);
   await request(version, 503);
   await request(version, 503, { host: second });
+  if (auth) await identity(second, 'me', 503, undefined, pair.accessToken);
   compose('start', 'redis');
   await ready();
   await ready(second);
   await wait(5200);
   await quota();
   console.log('PASS bounded Redis outage, reconnect and renewed quota');
+  if (auth) {
+    pair = await identity(base, 'auth/refresh', 200, { refreshToken: pair.refreshToken });
+    secrets.push(pair.accessToken, pair.refreshToken);
+  }
   compose('stop', 'postgres');
   await request(live, 200);
   await request('/health/ready', 503);
+  if (auth) await identity(second, 'me', 503, undefined, pair.accessToken);
   compose('start', 'postgres');
   await ready();
   await ready(second);
   await isolation();
+  if (auth) {
+    await wait(5200);
+    await identity(second, 'me', 200, undefined, pair.accessToken);
+    await identity(base, 'auth/logout', 200, { refreshToken: pair.refreshToken });
+    console.log('PASS identity recovery on both outages and authoritative logout');
+  }
   assert.deepEqual([state(api), state(peer)], initial);
   noSecrets(docker('logs', peer));
   docker('stop', '-t', '15', peer);

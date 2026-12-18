@@ -1,6 +1,12 @@
 # KhataFlow backend security · development review
 
-Run the [checkout setup](DEVELOPMENT.md) and inspect [openapi.json](openapi.json). Supply runtime credentials via process settings. Keep admin, migration and worker identities out of the API. Never commit .env or log connection strings. No business data, user sessions or financial commands are served.
+## Phase 07 · Development boundary
+
+Read [authentication controls](AUTHENTICATION.md). D-023 permits the kf_identity role only for isolated tests and development. Each transaction checks the reviewed privileges, clean scope and role flags. Ensure separate credentials. Never pass tokens to queues or logs. Browser mutations require exact Origin and signed state. Native bearer transport uses its own audience. Replayed refresh proofs invalidate the family. All protected actions recheck the session. No business authority follows from login.
+
+KI-014 remains OPEN. The new sha256:ff7d187b59f666ec4276241e8fa5544c57d7c675a4efc5529d9e83d09d0ec63b image passed both-instance auth and outage checks. Offline Grype found 211 Debian matches, 114 distinct IDs, four Critical and 34 High, zero listed fixes. The native binding and bounded inputs were reviewed for development. Repeat before deployment or any dependency or surface change.
+
+Run the [checkout setup](DEVELOPMENT.md) and inspect [openapi.json](openapi.json). Supply runtime credentials via process settings. Keep admin, migration and worker identities out of the API. Never commit .env or log connection strings. Business data and financial commands remain unavailable.
 
 ## Runtime behavior
 
@@ -30,7 +36,7 @@ Reject invalid configuration before listening. Comma lists allow 32 entries and 
 
 ## Adding a route after authorization
 
-Keep the root security plugin, choose a single fixed limiter group, enforce explicit permissions and register strict Zod schemas in the appropriate child. Use server-owned filters and projected responses. Header parser cap 16 KiB, target 2048 bytes, up to 20 query pairs. The three current operations accept no query fields. Early 408 or 431 can precede application hooks. Keep file-specific limits separate.
+Keep the root security plugin, choose a single fixed limiter group, enforce explicit permissions and register strict Zod schemas in the appropriate child. Use server-owned filters and projected responses. Header parser cap 16 KiB, target 2048 bytes, up to 20 query pairs. The three operational GETs accept no query fields. Early 408 or 431 can precede application hooks. Keep file-specific limits separate.
 
 Application failures return application/problem+json, code, requestId and generic details. Never log raw headers, URLs, bodies, errors, secrets or personal data. Only nonsecret references belong in x-correlation-id. Treat all IDs supplied by the client as untrusted. Use the restricted transaction callback only after verified membership and authorization. Preserve [database isolation](DATABASE.md) and never retry arbitrary writes.
 
@@ -43,7 +49,7 @@ Run npm run openapi, npm run check, npm run test:security and npm run test:cover
 
 ## Current assessment · 2026-12-18
 
-**Phase 06 · COMPLETED · KI-013 RESOLVED.** Both corrected Compose runs passed. Grype found 211 remaining package matches, including four critical and 34 high, with no fix listed. No material path was identified on the three local operations. The owner approved D-019–021 for development on 2026-12-18 and D-022 with conditions. KI-014 remains open for production. Phase 07 remains NOT_STARTED. The central Phase 06 report and docs/backend/security/CONTAINER_FINDINGS.md are maintained separately. Final image sha256:c645c58547469127f562606b8c5cea11fc3e4fdb1d4b43895f347aae7162ff93. Two isolated instances passed dependency failure and restart checks. KI-012 remains open.
+**Phase 06 · COMPLETED · KI-013 RESOLVED.** Both corrected Compose runs passed. Grype found 211 remaining package matches, including four critical and 34 high, with no fix listed. No material path was identified on the three local operations. The owner approved D-019–021 for development on 2026-12-18 and D-022 with conditions. KI-014 remains open for production. Phase 07 was later authorized. The central Phase 06 report and docs/backend/security/CONTAINER_FINDINGS.md are maintained separately. Final image sha256:c645c58547469127f562606b8c5cea11fc3e4fdb1d4b43895f347aae7162ff93. Two isolated instances passed dependency failure and restart checks. KI-012 remains open.
 
 ## Historical incident · superseded assessment
 
@@ -56,7 +62,7 @@ Run npm run openapi, npm run check, npm run test:security and npm run test:cover
 
 Both libraries ship through node:24-bookworm-slim in the shared base layer. The Debian tracker did not assign urgency to these three matches. Do not infer an individual Scout severity from package totals. No HTTP exploitability was established. The Dockerfile now installs both explicitly and checks the minimum revisions with dpkg. A rebuild, fresh isolated Compose exercise and approved offline image rescan are mandatory before acceptance. Backend and security own remediation during Phase 06. Operations must separately qualify the release artifact and monitor new findings through Phases 17–18.
 
-Keep KI-012 open. No production deployment or Phase 07 is authorized.
+Keep KI-012 open. Production remains unauthorized.
 
 ## Release restriction · KI-014
 

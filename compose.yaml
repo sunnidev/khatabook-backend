@@ -2,6 +2,7 @@ services:
   postgres:
     image: postgres:18-alpine
     environment:
+      IDENTITY_PASSWORD: ${IDENTITY_PASSWORD:-}
       POSTGRES_DB: khataflow
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?supply local administrator password}
       MIGRATION_PASSWORD: ${MIGRATION_PASSWORD:?supply local migration password}

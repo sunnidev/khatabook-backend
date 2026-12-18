@@ -48,7 +48,17 @@ export const securityPlugin = fp<{ config: Config }>(
               requested.split(',').some((h) => !headers.includes(h.trim().toLowerCase()))))
         )
           return problem(req, reply, 403);
-      } else if (supplied && req.method !== 'GET') return problem(req, reply, 403);
+      } else if (
+        supplied &&
+        req.method !== 'GET' &&
+        !(
+          c.auth &&
+          supplied === c.auth.AUTH_WEB_ORIGIN &&
+          (req.routeOptions.url?.startsWith('/api/v1/auth/') ||
+            req.routeOptions.url === '/api/v1/me/sessions/:id')
+        )
+      )
+        return problem(req, reply, 403);
     });
     await app.register(cors, {
       origin(value, cb) {
