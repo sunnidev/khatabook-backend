@@ -141,6 +141,13 @@ function repository(db: pg.PoolClient) {
       }
       return user;
     },
+    async isEligible(id: string) {
+      const row = await one<{ ok: boolean }>(
+        'SELECT (verified_at IS NOT NULL AND disabled_at IS NULL AND NOT EXISTS (SELECT 1 FROM platform_assignments WHERE user_id = $1)) AS ok FROM users WHERE id = $1',
+        [id],
+      );
+      return row?.ok === true;
+    },
     async password(id: string) {
       return (
         await one<{ password_hash: string }>('SELECT password_hash FROM users WHERE id=$1', [id])

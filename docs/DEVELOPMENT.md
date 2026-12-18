@@ -70,3 +70,7 @@ The reviewed backend lock SHA-256 is BD66C1B5EE13AE1DE08E8816EAC955609412D2FB24F
 Run node scripts/check-container.mjs NAME:TAG from backend after db:generate against an explicitly built local tag. The check creates and removes only a unique disposable Compose project, uses host Prisma for migration and stops and restores its own PostgreSQL and Redis. Keep the scanner separate from timing-sensitive tests. The API image runs Node without package managers.
 
 The development baseline covers 77 fast and nine isolated live cases. Recheck [KI-014](SECURITY.md) before authentication or dependency changes. Rebuild and retest each release candidate.
+
+## Phase 08 workflow · multi-tenancy, memberships and RBAC
+
+Follow [TENANCY.md](TENANCY.md) after [AUTHENTICATION.md](AUTHENTICATION.md) to apply `prisma/access/tenancy.sql` and `prisma/seed/reference.sql`. Add `npm.cmd run test:tenancy` (runs under strictly minimal `local-grants.sql` + `identity.sql` + `tenancy.sql`, NOT `test-roles.sql`), `node scripts/test-database.mjs --tenancy --combined`, and `node scripts/check-container.mjs NAME:TAG --auth --tenancy` to your verification loop. `AUTH_ENABLED=true` exposes **35** operations (3 operational + 14 auth + 18 tenancy).

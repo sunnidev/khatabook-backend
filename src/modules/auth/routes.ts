@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import fastifyCookie from '@fastify/cookie';
@@ -8,8 +8,8 @@ import { ApplicationError, problemContent } from '../../shared/problems.ts';
 import { accounts } from './accounts.ts';
 import { sessions, type Principal } from './sessions.ts';
 import { passwordService, email, newPassword, password } from './password.ts';
-import { dispatcher, localMail, type Transport } from './mail.ts';
-import { tokenService } from './tokens.ts';
+import { dispatcher, localMail, type Notice, type Transport } from './mail.ts';
+import { secret, tokenService } from './tokens.ts';
 import { clientContext, bootstrap, accessToken, refreshToken, deliver, clear } from './clients.ts';
 import { abuse } from './limits.ts';
 
@@ -85,8 +85,28 @@ const schema = <T extends z.ZodType>(
         : [],
   response: { 200: success, ...common },
 });
+export type AuthPrincipal = Principal & Readonly<{ email: string }>;
+export interface AuthGateway {
+  authenticate(this: void, req: FastifyRequest): Promise<AuthPrincipal>;
+  isEligibleUser(this: void, userId: string): Promise<boolean>;
+  mac(this: void, purpose: string, ...values: string[]): string;
+  secret(this: void): string;
+  deliver(this: void, notice: Notice | undefined): void;
+  limit(
+    this: void,
+    req: FastifyRequest,
+    reply: FastifyReply,
+    purpose: string,
+    value: string,
+  ): Promise<boolean>;
+  enforce(this: void, req: FastifyRequest): Promise<void>;
+}
 const auth = '/api/v1/auth/';
-export async function authRoutes(app: FastifyInstance, config: Config, transport?: Transport) {
+export async function authRoutes(
+  app: FastifyInstance,
+  config: Config,
+  transport?: Transport,
+): Promise<AuthGateway | undefined> {
   const c = config.auth;
   if (!c) return;
   const tokens = tokenService(c);
@@ -281,4 +301,20 @@ export async function authRoutes(app: FastifyInstance, config: Config, transport
       return accepted;
     },
   );
+  return Object.freeze({
+    async authenticate(req: FastifyRequest): Promise<AuthPrincipal> {
+      const subject = await guard(req);
+      return Object.freeze(await subject.profile());
+    },
+    isEligibleUser(userId: string): Promise<boolean> {
+      return db.transaction((repo) => repo.isEligible(userId));
+    },
+    mac: (purpose: string, ...values: string[]) => tokens.mac(purpose, ...values),
+    secret,
+    deliver: (notice: Notice | undefined) => {
+      mail.deliver(notice);
+    },
+    limit,
+    enforce,
+  });
 }

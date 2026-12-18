@@ -17,6 +17,9 @@ export function fixtures(): Resources {
       withTenant() {
         throw Error('unexpected query');
       },
+      listUserMemberships: vi.fn().mockRejectedValue(Error('unexpected query')),
+      findInvitationByDigest: vi.fn().mockRejectedValue(Error('unexpected query')),
+      lookupTenantCreationIntent: vi.fn().mockRejectedValue(Error('unexpected query')),
     },
     cache: {
       count: vi.fn().mockResolvedValue({ current: 1, ttl: 60000 }),

@@ -20,9 +20,13 @@ export function abuse(
       ? a.AUTH_LOGIN_ATTEMPTS
       : purpose === 'refresh'
         ? 30
-        : purpose === 'resend' || purpose === 'forgot'
+        : purpose === 'resend' || purpose === 'forgot' || purpose === 'invite-resend'
           ? 1
-          : 5;
+          : purpose === 'tenant-create' ||
+              purpose === 'invite-create' ||
+              purpose === 'invite-accept'
+            ? 20
+            : 5;
     const key = (kind: string, subject: string) =>
       [c.RATE_LIMIT_NAMESPACE, c.NODE_ENV, 'auth', purpose, kind, tokens.mac(kind, subject)].join(
         ':',

@@ -9,3 +9,7 @@ For disposable verification set PG_BIN to the directory containing initdb, pg_ct
 For a full workspace run npm run db:metadata to rebuild the schema metadata, dictionary, catalogs, diagrams and embedded HTML data. node scripts/check-erd.mjs exercises the standalone explorer and exports SVGs using a local headless browser and a browser-loadable Mermaid ES module selected by MERMAID_MODULE. PG_BIN, MERMAID_MODULE and CHROME_PATH are development tool locations. No additional runtime packages are needed for diagram viewing.
 
 Use transaction-local tenant context and serializable financial writes. Restrict service credentials and keep Prisma model types behind the API. Posting, tax, rounding, retention and security procedure approvals remain subject to the central policy register.
+
+## Phase 08 additive revision (`2026-12-18.1`, `D-028`)
+
+Preserves both original migrations (`202612160001_baseline`, `202612160002_integrity`) and adds `202612180003_tenancy_support` (**39 models**, **84 foreign keys**, **27 forced RLS tables**, **32 RLS policies** = 27 `tenant_scope` + 5 `migrator_*`). Adds `tenant_creation_intents`, nullable `invitations.invited_by_id` (composite FK to `memberships(tenant_id, id)`), `ck_invitations_email`, `uq_invitation_pending`, and 4 zero-dynamic-SQL `SECURITY DEFINER` lookup functions (`pg_temp` last, `REVOKE ALL FROM PUBLIC`). Apply `prisma/access/tenancy.sql` (108 column/action pairs + 2 `DELETE` + 4 `EXECUTE` on `kf_application`) and `prisma/seed/reference.sql` in isolated development setups; see [TENANCY.md](TENANCY.md).

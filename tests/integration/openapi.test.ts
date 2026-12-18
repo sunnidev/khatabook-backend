@@ -8,7 +8,18 @@ it('serves the exported contract with quota and failure schemas and local UI ass
   const app = buildApp(config({ ...keys.env, NODE_ENV: 'development' }), fixtures());
   try {
     const spec = await app.inject('/docs/json');
-    expect(spec.json<unknown>()).toEqual(JSON.parse(await readFile('docs/openapi.json', 'utf8')));
+    const parsed = spec.json<{
+      paths: Record<string, Record<string, { operationId?: string }>>;
+    }>();
+    expect(parsed).toEqual(JSON.parse(await readFile('docs/openapi.json', 'utf8')));
+    let operationCount = 0;
+    for (const methods of Object.values(parsed.paths)) {
+      for (const method of Object.keys(methods)) {
+        if (['get', 'post', 'put', 'patch', 'delete'].includes(method)) operationCount++;
+      }
+    }
+    expect(operationCount).toBe(35);
+    expect(spec.body).not.toMatch(/password_hash|passwordHash|refresh_verifiers/);
     const base = ['paths', '/api/v1', 'get', 'responses'];
     expect(spec.json<unknown>()).toHaveProperty(
       [...base, '429', 'headers', 'Retry-After', 'schema', 'minimum'],

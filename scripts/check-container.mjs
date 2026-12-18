@@ -29,6 +29,8 @@ async function port() {
   return String(value);
 }
 const auth = process.argv.includes('--auth');
+const tenancy = process.argv.includes('--tenancy');
+assert.ok(!tenancy || auth, '--tenancy requires --auth');
 const env = {
   ...process.env,
   COMPOSE_DISABLE_ENV_FILE: '1',
@@ -171,6 +173,10 @@ async function provision() {
   try {
     await client.query(readFileSync('scripts/local-grants.sql', 'utf8'));
     if (auth) await client.query(readFileSync('prisma/access/identity.sql', 'utf8'));
+    if (tenancy) {
+      await client.query(readFileSync('prisma/access/tenancy.sql', 'utf8'));
+      await client.query(readFileSync('prisma/seed/reference.sql', 'utf8'));
+    }
     for (const id of tenants) {
       await client.query('BEGIN');
       await client.query("SELECT set_config('khata.tenant_id',$1,true)", [id]);
@@ -294,13 +300,14 @@ try {
   await request(version, 200);
   console.log('PASS shared budget, client separation and expiration');
   let pair;
-  async function identity(host, path, status, payload, bearer) {
+  async function identity(host, path, status, payload, bearer, extraHeaders = {}, method) {
     const response = await fetch(host + '/api/v1/' + path, {
-      method: payload ? 'POST' : 'GET',
+      method: method ?? (payload ? 'POST' : 'GET'),
       headers: {
         'x-kf-client': 'mobile',
         ...(payload ? { 'content-type': 'application/json' } : {}),
         ...(bearer ? { authorization: 'Bearer ' + bearer } : {}),
+        ...extraHeaders,
       },
       body: payload ? JSON.stringify(payload) : undefined,
       signal: AbortSignal.timeout(4500),
@@ -309,7 +316,7 @@ try {
     const text = await response.text();
     if (status >= 400) {
       noSecrets(text);
-      assert.equal(JSON.parse(text).code, 'DEPENDENCY_UNAVAILABLE');
+      if (status === 503) assert.equal(JSON.parse(text).code, 'DEPENDENCY_UNAVAILABLE');
     }
     return JSON.parse(text);
   }
@@ -347,6 +354,93 @@ try {
     await identity(base, 'me', 200, undefined, pair.accessToken);
     await wait(5200);
     console.log('PASS native password, local delivery, two-instance identity and JWT');
+    if (tenancy) {
+      const readProof = async () => {
+        for (let i = 0; i < 10; i++) {
+          const p = docker(
+            'exec',
+            api,
+            'node',
+            '-e',
+            "fetch('http://127.0.0.1:8025',{signal:AbortSignal.timeout(3000)}).then(r=>r.text()).then(p=>process.stdout.write(p))",
+          );
+          if (p) return p;
+          await wait(200);
+        }
+        return '';
+      };
+      const staff = { email: token() + '@example.test', password: token() };
+      secrets.push(staff.password);
+      await identity(base, 'auth/registrations', 200, staff);
+      const vProof = await readProof();
+      assert.ok(/^[\w-]{43}$/.test(vProof));
+      secrets.push(vProof);
+      await identity(base, 'auth/verifications', 200, { proof: vProof });
+      const staffPair = await identity(second, 'auth/sessions', 200, staff);
+      secrets.push(staffPair.accessToken, staffPair.refreshToken);
+      await wait(5200);
+      const key = 'ctr-' + token();
+      const created = await identity(
+        base,
+        'tenants',
+        201,
+        { name: 'Container Mart', slug: 'ctr-' + token().slice(0, 10) },
+        pair.accessToken,
+        { 'idempotency-key': key },
+      );
+      const tid = created.data.id;
+      const replayed = await identity(
+        second,
+        'tenants',
+        200,
+        { name: 'Container Mart', slug: created.data.slug },
+        pair.accessToken,
+        { 'idempotency-key': key },
+      );
+      assert.equal(replayed.data.id, tid);
+      const roles = await identity(
+        second,
+        `tenants/${tid}/roles`,
+        200,
+        undefined,
+        pair.accessToken,
+      );
+      const staffRole = roles.data.find((r) => r.name === 'Staff');
+      assert.ok(staffRole);
+      await wait(5200);
+      await identity(
+        base,
+        `tenants/${tid}/invitations`,
+        201,
+        { email: staff.email, roleId: staffRole.id },
+        pair.accessToken,
+        { 'idempotency-key': 'inv-' + token() },
+      );
+      const iProof = await readProof();
+      assert.ok(/^[\w-]{43}$/.test(iProof));
+      secrets.push(iProof);
+      const acc = await identity(
+        second,
+        'me/invitations/accept',
+        200,
+        { proof: iProof },
+        staffPair.accessToken,
+      );
+      await identity(base, `tenants/${tid}/context`, 200, undefined, staffPair.accessToken);
+      await wait(5200);
+      await identity(
+        base,
+        `tenants/${tid}/members/${acc.data.membershipId}`,
+        200,
+        { status: 'SUSPENDED', version: 1 },
+        pair.accessToken,
+        {},
+        'PATCH',
+      );
+      await identity(second, `tenants/${tid}/context`, 403, undefined, staffPair.accessToken);
+      await wait(5200);
+      console.log('PASS two-instance tenancy create/replay, invite/accept and immediate suspend');
+    }
   }
   compose('stop', 'redis');
   await request(live, 200);

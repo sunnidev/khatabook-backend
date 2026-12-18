@@ -26,6 +26,11 @@ for(const m of sql.matchAll(/CREATE TABLE "(\w+)" \(\n([\s\S]*?)\n\);/g)){
 }
 assert.equal(tables.length,models.length);
 const table=n=>{const t=tables.find(t=>t.name===n);assert(t,n);return t};
+for(const m of sql.matchAll(/ALTER TABLE "(\w+)" ADD COLUMN "(\w+)"\s+([^;]+);/g)){
+  const [,name,col,raw]=m, t=table(name), model=models.find(v=>v[2]===t.model);assert(model,name);
+  const attr=raw.trim(), field=model[3].split('\n').find(l=>l.includes('@map("'+col+'")')||l.trim().split(/\s+/)[0]===col);assert(field,name+'.'+col);
+  t.columns.push({name:col,field:field.trim().split(/\s+/)[0],type:attr.split(/ NOT NULL| DEFAULT/)[0].replaceAll('"',''),required:attr.includes(' NOT NULL'),default:attr.split(' DEFAULT ')[1]||null,pk:false});
+}
 for(const m of sql.matchAll(/ALTER TABLE "(\w+)" ADD CONSTRAINT "(\w+)" FOREIGN KEY \((.+?)\) REFERENCES "(\w+)"\((.+?)\) ON DELETE (\w+) ON UPDATE (\w+)/g)){
   relations.push({child:m[1],name:m[2],columns:names(m[3]),parent:m[4],references:names(m[5]),onDelete:m[6],onUpdate:m[7]});
 }
@@ -67,10 +72,10 @@ for(const t of tables)for(const c of t.columns){
   c.uniqueKeys=t.indexes.filter(i=>i.unique&&i.columns.includes(c.name)).map(i=>i.name);
 }
 const triggers=[...sql.matchAll(/CREATE (?:CONSTRAINT )?TRIGGER (\w+) (.+?) ON (\w+) (.*?)FOR EACH ROW EXECUTE FUNCTION (\w+)\([^;]*\)/g)].map(m=>({name:m[1],when:m[2],table:m[3],deferred:m[4].includes('DEFERRED'),fn:m[5]}));
-const functions=[...sql.matchAll(/CREATE FUNCTION (\w+)\(/g)].map(m=>m[1]);
-const policies=[...sql.matchAll(/CREATE POLICY (\w+) ON (\w+) USING \((.+)\) WITH CHECK/g)].map(m=>({name:m[1],table:m[2],predicate:m[3]}));
+const functions=[...sql.matchAll(/CREATE FUNCTION (?:public\.)?(\w+)\(/g)].map(m=>m[1]);
+const policies=[...sql.matchAll(/CREATE POLICY (\w+) ON (\w+)(?:\s+FOR\s+\w+)?(?:\s+TO\s+[\w,\s]+)?\s+USING \(([\s\S]+?)\)(?:\s+WITH CHECK|;)/g)].map(m=>({name:m[1],table:m[2],predicate:m[3].replace(/\s+/g,' ').trim()}));
 const future=['Support authorization','Period policy','Attachment','Reminder','Local intent','Sync cursor','Change marker','Plan','Subscription','Provider event'];
-const meta={version:'2026-12-16.1',tables,relations,enums,triggers,functions,policies,future};
+const meta={version:'2026-12-18.1',tables,relations,enums,triggers,functions,policies,future};
 write('erd/schema-metadata.json',JSON.stringify(meta,null,2));
 const html=read(path.join(erd,'index.html'));write('erd/index.html',html.replace(/(<script id="schema" type="application\/json">)[\s\S]*?(<\/script>)/,(_,start,end)=>start+JSON.stringify(meta).replaceAll('<','\\u003c')+end));
 const esc=x=>String(x??'—').replaceAll('|','\\|').replaceAll('\n',' ');
@@ -119,7 +124,8 @@ Object.assign(descriptions,{
   "cutoff": "UTC snapshot boundary for consistent report generation.",
   "mime": "Media type of the generated private document.",
   "bytes": "Nonnegative stored object size for file verification.",
-  "checksum": "Content digest for verification on retrieval or restore."
+  "checksum": "Content digest for verification on retrieval or restore.",
+  "invited_by_id": "Membership that created or last reissued the invitation. Nullable only for legacy rows, which are rejected on accept until reissued."
 });
 const purpose=(t,c)=> descriptions[c.name] || (c.foreignKeys.length?'References '+relations.filter(r=>r.child===t.name&&r.columns.includes(c.name)).map(r=>r.parent).join(', ')+'.':c.name.endsWith('_at')?'UTC instant of '+c.name.slice(0,-3).replaceAll('_',' ')+'.':c.name.replaceAll('_',' ')+' on '+t.model+'.');
 const secret=c=>/password|digest|fingerprint/.test(c.name)?'Restricted verifier':/email|phone|address|snapshot|object_key|destination|filters/.test(c.name)?'Confidential':/amount|total|price|tax|discount/.test(c.name)?'Financial':'Internal';
@@ -146,4 +152,4 @@ for(const [view,sel] of Object.entries(views)){
   write('erd/'+view+'_ERD.md','# '+view.toLowerCase()+' · physical ERD\n\n'+md(['Table','Scope','Ownership'],nodes.map(t=>[t.name,t.scope,t.classification]))+'\n\n```mermaid\nerDiagram\n'+[...blocks,...lines].join('\n')+'\n```');
 }
 write('erd/FUTURE_ERD.md','# Future concepts · outside the physical schema\n\nOffline replay, commercial terms and exceptional access each have separate policy gates. All nodes in this diagram are conceptual anchors.\n\n```mermaid\nerDiagram\n  business ||--o{ local_intent : partitions\n  local_intent }o--|| device_cursor : reconciles\n  business ||--o{ subscription : may_hold\n  plan ||--o{ subscription : describes\n  subscription ||--o{ provider_event : reconciles\n  business ||--o{ support_case : might_authorize\n```');
-console.log('Generated '+tables.length+' physical tables and '+relations.length+' foreign keys from Prisma and both migrations.');
+console.log('Generated '+tables.length+' physical tables and '+relations.length+' foreign keys from Prisma and migrations.');

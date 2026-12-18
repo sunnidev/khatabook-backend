@@ -137,9 +137,11 @@ export async function verify({appUrl,workerUrl,owner}){
     assert.equal(new Set(await Promise.all([nextNumber(),nextNumber()])).size,2);
     console.log('PASS positive postings, audit/outbox, receipt, full unwind, sequence contention and scoped EXPLAIN');
     const catalog=await one(owner,"SELECT count(*)::int AS policies FROM pg_policies WHERE schemaname='public'");
+    const tenantScope=await one(owner,"SELECT count(*)::int AS n FROM pg_policies WHERE schemaname='public' AND policyname='tenant_scope'");
+    const migratorLookup=await one(owner,"SELECT count(*)::int AS n FROM pg_policies WHERE schemaname='public' AND policyname LIKE 'migrator_%' AND roles=ARRAY['kf_migrator']::name[] AND cmd='SELECT'");
     const forced=await one(owner,"SELECT count(*)::int AS n FROM pg_class WHERE relnamespace='public'::regnamespace AND relrowsecurity AND relforcerowsecurity");
-    assert.equal(forced.n,catalog.policies);
-    console.log('PASS '+catalog.policies+' forced tenant policies');
+    assert.equal(forced.n,27);assert.equal(tenantScope.n,27);assert.equal(migratorLookup.n,5);assert.equal(catalog.policies,32);
+    console.log('PASS 27 forced tenant policies (+5 narrow kf_migrator lookup policies)');
     const metaPath=new URL('../../docs/database/erd/schema-metadata.json',import.meta.url);
     if(fs.existsSync(metaPath)){
       const meta=JSON.parse(fs.readFileSync(metaPath,'utf8'));

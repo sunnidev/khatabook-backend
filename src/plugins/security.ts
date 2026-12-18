@@ -8,6 +8,19 @@ import { problem } from '../shared/problems.ts';
 import { registerQuota } from './quota.ts';
 
 const headers = ['content-type', 'x-correlation-id'];
+// Explicit narrow allowlist of non-auth same-origin browser mutation routes (no wildcards).
+const webMutationRoutes = new Set([
+  '/api/v1/me/sessions/:id',
+  '/api/v1/me/invitations/accept',
+  '/api/v1/tenants',
+  '/api/v1/tenants/:tenantId/business',
+  '/api/v1/tenants/:tenantId/invitations',
+  '/api/v1/tenants/:tenantId/invitations/:id',
+  '/api/v1/tenants/:tenantId/invitations/:id/resend',
+  '/api/v1/tenants/:tenantId/members/:id',
+  '/api/v1/tenants/:tenantId/roles',
+  '/api/v1/tenants/:tenantId/roles/:id',
+]);
 export const securityPlugin = fp<{ config: Config }>(
   async function security(app, { config: c }) {
     await app.register(helmet, {
@@ -55,7 +68,7 @@ export const securityPlugin = fp<{ config: Config }>(
           c.auth &&
           supplied === c.auth.AUTH_WEB_ORIGIN &&
           (req.routeOptions.url?.startsWith('/api/v1/auth/') ||
-            req.routeOptions.url === '/api/v1/me/sessions/:id')
+            (req.routeOptions.url !== undefined && webMutationRoutes.has(req.routeOptions.url)))
         )
       )
         return problem(req, reply, 403);

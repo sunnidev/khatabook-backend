@@ -1,5 +1,5 @@
 import type { AuthConfig } from '../../config/auth.ts';
-export type Purpose = 'VERIFY' | 'RESET';
+export type Purpose = 'VERIFY' | 'RESET' | 'INVITE';
 export interface Notice {
   email: string;
   purpose: Purpose;

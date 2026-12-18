@@ -47,7 +47,8 @@ try {
   started=true;
   const admin=await connect(url('fixture_admin',password,'postgres'));
   const pass={};
-  for(const role of ['kf_migrator','kf_application','kf_worker',...(process.argv.includes('--auth')?['kf_identity']:[])]){
+  const needAuth=process.argv.includes('--auth')||process.argv.includes('--tenancy');
+  for(const role of ['kf_migrator','kf_application','kf_worker',...(needAuth?['kf_identity']:[])]){
     pass[role]=secret();
     await admin.query('CREATE ROLE '+role+(role==='kf_identity'?' NOINHERIT':'')+' LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD \''+pass[role]+'\'');
   }
@@ -57,21 +58,38 @@ try {
   prisma(['migrate','deploy'],migrationUrl);
   prisma(['migrate','status'],migrationUrl);
   const owner=await connect(migrationUrl);
-  assert.equal((await owner.query('SELECT count(*)::int AS n FROM _prisma_migrations WHERE finished_at IS NOT NULL')).rows[0].n,2);
+  assert.equal((await owner.query('SELECT count(*)::int AS n FROM _prisma_migrations WHERE finished_at IS NOT NULL')).rows[0].n,3);
   console.log('PASS fresh migration, repeat deploy and migration status');
-  await owner.query(fs.readFileSync(path.join(root,'prisma/access/test-roles.sql'),'utf8'));
   await owner.query("SELECT set_config('khata.fixture','disposable',false)");
-  for(let i=0;i<2;i++) for(const file of ['reference','disposable']){
-    await owner.query(fs.readFileSync(path.join(root,'prisma/seed',file+'.sql'),'utf8'));
+  for(let i=0;i<2;i++) await owner.query(fs.readFileSync(path.join(root,'prisma/seed/reference.sql'),'utf8'));
+  const combined=process.argv.includes('--combined');
+  const tenancy=process.argv.includes('--tenancy');
+  const authOnly=process.argv.includes('--auth')&&!tenancy;
+  if(tenancy){
+    // Apply strictly minimal D-023 + D-028 grants (NOT test-roles.sql) to prove least-privilege boundaries.
+    const {withRedis}=await import('./test-foundation.mjs');
+    await owner.query(fs.readFileSync(path.join(root,'scripts/local-grants.sql'),'utf8'));
+    await owner.query(fs.readFileSync(path.join(root,'prisma/access/identity.sql'),'utf8'));
+    await owner.query(fs.readFileSync(path.join(root,'prisma/access/tenancy.sql'),'utf8'));
+    await withRedis(async redis=>{
+      const env={...process.env,KF_AUTH_TEST:url('kf_identity',pass.kf_identity),KF_AUTH_OWNER:migrationUrl,KF_AUTH_APP:url('kf_application',pass.kf_application),KF_AUTH_REDIS:redis,KF_WORKER_APP:url('kf_worker',pass.kf_worker)};
+      delete env.DATABASE_URL;delete env.IDENTITY_DATABASE_URL;delete env.REDIS_URL;
+      const suites=['tests/tenancy',...(combined?['tests/auth','tests/unit','tests/integration','tests/security']:[])];
+      execFileSync(process.execPath,['node_modules/vitest/vitest.mjs','run',...suites,'--coverage','--no-file-parallelism'],{env,stdio:'inherit',timeout:300000,windowsHide:true});
+    });
+    assert.equal((await owner.query("SELECT count(*)::int AS n FROM pg_stat_activity WHERE usename IN ('kf_identity','kf_application')")).rows[0].n,0);
+    console.log('PASS identity and application pools released');
   }
+  await owner.query(fs.readFileSync(path.join(root,'prisma/access/test-roles.sql'),'utf8'));
+  for(let i=0;i<2;i++) await owner.query(fs.readFileSync(path.join(root,'prisma/seed/disposable.sql'),'utf8'));
   console.log('PASS reference and two-business fixtures loaded twice');
-  if(process.argv.includes('--auth')){
+  if(authOnly){
     const {withRedis}=await import('./test-foundation.mjs')
     await owner.query(fs.readFileSync(path.join(root,'prisma/access/identity.sql'),'utf8'))
     await withRedis(async redis=>{
       const env={...process.env,KF_AUTH_TEST:url('kf_identity',pass.kf_identity),KF_AUTH_OWNER:migrationUrl,KF_AUTH_APP:url('kf_application',pass.kf_application),KF_AUTH_REDIS:redis};
       delete env.DATABASE_URL;delete env.IDENTITY_DATABASE_URL;delete env.REDIS_URL;
-      execFileSync(process.execPath,['node_modules/vitest/vitest.mjs','run','tests/auth',...(process.argv.includes('--combined') ? ['tests/unit','tests/integration','tests/security'] : []),'--coverage','--no-file-parallelism'],{env,stdio:'inherit',timeout:240000,windowsHide:true})
+      execFileSync(process.execPath,['node_modules/vitest/vitest.mjs','run','tests/auth',...(combined ? ['tests/unit','tests/integration','tests/security'] : []),'--coverage','--no-file-parallelism'],{env,stdio:'inherit',timeout:240000,windowsHide:true})
     })
     assert.equal((await owner.query("SELECT count(*)::int AS n FROM pg_stat_activity WHERE usename='kf_identity'")).rows[0].n,0)
     console.log('PASS identity pool released')

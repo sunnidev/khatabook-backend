@@ -105,8 +105,9 @@ model User {
   sessionAsUser            Session[]            @relation("Session_user")
   platformAssignmentAsUser PlatformAssignment[] @relation("PlatformAssignment_user")
   membershipAsUser         Membership[]         @relation("Membership_user")
-  platformAuditAsActor     PlatformAudit[]      @relation("PlatformAudit_actor")
-  announcementAsAuthor     Announcement[]       @relation("Announcement_author")
+  platformAuditAsActor       PlatformAudit[]        @relation("PlatformAudit_actor")
+  announcementAsAuthor       Announcement[]         @relation("Announcement_author")
+  tenantCreationIntentAsUser TenantCreationIntent[] @relation("TenantCreationIntent_user")
 
   @@unique([email])
   @@map("users")
@@ -253,8 +254,9 @@ model Tenant {
   outboxEventAsTenant     OutboxEvent[]     @relation("OutboxEvent_tenant")
   deliveryAsTenant        Delivery[]        @relation("Delivery_tenant")
   inboxItemAsTenant       InboxItem[]       @relation("InboxItem_tenant")
-  exportRequestAsTenant   ExportRequest[]   @relation("ExportRequest_tenant")
-  fileAssetAsTenant       FileAsset[]       @relation("FileAsset_tenant")
+  exportRequestAsTenant        ExportRequest[]       @relation("ExportRequest_tenant")
+  fileAssetAsTenant            FileAsset[]           @relation("FileAsset_tenant")
+  tenantCreationIntentAsTenant TenantCreationIntent? @relation("TenantCreationIntent_tenant")
 
   @@unique([slug])
   @@map("tenants")
@@ -292,6 +294,7 @@ model Membership {
   auditEventAsActor          AuditEvent[]      @relation("AuditEvent_actor")
   inboxItemAsMembership      InboxItem[]       @relation("InboxItem_membership")
   exportRequestAsActor       ExportRequest[]   @relation("ExportRequest_actor")
+  invitationAsInvitedBy      Invitation[]      @relation("Invitation_invitedBy")
 
   @@id([tenantId, id])
   @@unique([tenantId, userId])
@@ -348,20 +351,39 @@ model RoleAssignment {
 
 /// Tenancy | Security | Single-use invitation to a tenant role
 model Invitation {
-  id         String     @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenantId   String     @map("tenant_id") @db.Uuid
-  roleId     String     @map("role_id") @db.Uuid
-  email      String
-  digest     String
-  expiresAt  DateTime   @map("expires_at") @db.Timestamptz(3)
-  acceptedAt DateTime?  @map("accepted_at") @db.Timestamptz(3)
-  revokedAt  DateTime?  @map("revoked_at") @db.Timestamptz(3)
-  tenant     Tenant     @relation("Invitation_tenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  role       TenantRole @relation("Invitation_role", fields: [tenantId, roleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  id          String      @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String      @map("tenant_id") @db.Uuid
+  roleId      String      @map("role_id") @db.Uuid
+  email       String
+  digest      String
+  expiresAt   DateTime    @map("expires_at") @db.Timestamptz(3)
+  acceptedAt  DateTime?   @map("accepted_at") @db.Timestamptz(3)
+  revokedAt   DateTime?   @map("revoked_at") @db.Timestamptz(3)
+  invitedById String?     @map("invited_by_id") @db.Uuid
+  tenant      Tenant      @relation("Invitation_tenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  role        TenantRole  @relation("Invitation_role", fields: [tenantId, roleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  invitedBy   Membership? @relation("Invitation_invitedBy", fields: [tenantId, invitedById], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
 
   @@id([tenantId, id])
   @@unique([digest])
+  @@index([tenantId, invitedById])
   @@map("invitations")
+}
+
+/// Tenancy | Security | Durable user-scoped business creation intent
+model TenantCreationIntent {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  clientKey   String   @map("client_key")
+  fingerprint String
+  tenantId    String   @map("tenant_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  user        User     @relation("TenantCreationIntent_user", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  tenant      Tenant   @relation("TenantCreationIntent_tenant", fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([userId, clientKey])
+  @@unique([tenantId])
+  @@map("tenant_creation_intents")
 }
 
 /// Parties | Business master | Customer or supplier directory entry

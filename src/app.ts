@@ -1,4 +1,5 @@
 import { authRoutes } from './modules/auth/routes.ts';
+import { tenancyRoutes } from './modules/tenants/routes.ts';
 import type { Transport } from './modules/auth/mail.ts';
 import { randomUUID } from 'node:crypto';
 import Fastify, { LogController, type FastifyBaseLogger } from 'fastify';
@@ -134,7 +135,7 @@ export function buildApp(
         }
         for (const [url, path] of Object.entries(spec.paths ?? {})) {
           if (!path || !url.startsWith('/api/v1/')) continue;
-          for (const op of [path.get, path.post, path.delete]) {
+          for (const op of [path.get, path.post, path.patch, path.delete]) {
             if (!op) continue;
             const rate = op.responses?.['429'];
             if (rate && !('$ref' in rate))
@@ -159,6 +160,43 @@ export function buildApp(
                 description: 'Required for all web mutations',
                 schema: { type: 'string' },
               });
+            if (
+              op === path.post &&
+              (url === '/api/v1/tenants' ||
+                url === '/api/v1/tenants/{tenantId}/invitations' ||
+                url === '/api/v1/tenants/{tenantId}/roles')
+            ) {
+              op.parameters.push({
+                name: 'Idempotency-Key',
+                in: 'header',
+                required: true,
+                description: 'Caller-generated durable intent key (8-128 printable ASCII chars)',
+                schema: { type: 'string', minLength: 8, maxLength: 128 },
+              });
+              const created = op.responses?.['201'];
+              if (created && !('$ref' in created)) {
+                created.headers = {
+                  Location: { description: 'Authorized resource path', schema: { type: 'string' } },
+                };
+              }
+            }
+            if (
+              op === path.post &&
+              (url === '/api/v1/tenants' ||
+                url === '/api/v1/tenants/{tenantId}/invitations' ||
+                url === '/api/v1/tenants/{tenantId}/roles' ||
+                url === '/api/v1/me/invitations/accept')
+            ) {
+              const ok = op.responses?.['200'];
+              if (ok && !('$ref' in ok)) {
+                ok.headers = {
+                  'Idempotency-Replayed': {
+                    description: 'Present and true when returning an earlier committed intent',
+                    schema: { type: 'string', enum: ['true'] },
+                  },
+                };
+              }
+            }
           }
         }
         return spec;
@@ -168,7 +206,8 @@ export function buildApp(
   }
   app.register(async (instance) => {
     routes(instance, config.PROBE_TIMEOUT_MS);
-    await authRoutes(instance, config, resources.mail);
+    const auth = await authRoutes(instance, config, resources.mail);
+    if (auth) tenancyRoutes(instance, config, auth);
   });
   return app;
 }
