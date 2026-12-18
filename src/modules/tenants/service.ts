@@ -6,6 +6,7 @@ import {
   isUniqueViolation,
 } from '../../infrastructure/database/errors.ts';
 import { ApplicationError } from '../../shared/problems.ts';
+import { initializeAccountingDefaults } from '../accounts/service.ts';
 import type { AuthPrincipal } from '../auth/routes.ts';
 import {
   ACTIVE_TENANT_PERMISSION_CODES,
@@ -183,6 +184,9 @@ export async function createBusiness(
           data: { tenantId, membershipId: membership.id, roleId: ownerRoleId },
           select: { id: true },
         });
+        // D-034: seed 10 system + 5 starter expense accounts, 2 payment methods,
+        // 6 expense categories and 1 INVOICE (INV-) document series atomically.
+        await initializeAccountingDefaults(tx, tenantId);
         await tx.recordTenantCreationIntent({
           userId: principal.userId,
           clientKey,

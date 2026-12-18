@@ -39,29 +39,41 @@ import { ApplicationError } from '../../src/shared/problems.ts';
 const keys = temporaryKeys();
 afterAll(() => keys.close());
 
-it('defines the ten canonical Phase 08 TENANT permissions without legacy stubs', () => {
-  expect(ACTIVE_TENANT_PERMISSION_CODES).toHaveLength(10);
-  expect(ACTIVE_TENANT_PERMISSIONS).toHaveLength(10);
-  expect(ACTIVE_PERMISSION_SET.size).toBe(10);
+it('defines the 39 canonical Phase 08+09 TENANT permissions without legacy stubs', () => {
+  expect(ACTIVE_TENANT_PERMISSION_CODES).toHaveLength(39);
+  expect(ACTIVE_TENANT_PERMISSIONS).toHaveLength(39);
+  expect(ACTIVE_PERMISSION_SET.size).toBe(39);
   for (const legacy of [
     'party.view',
     'invoice.issue',
     'payment.post',
     'payment.allocate',
-    'ledger.reverse',
     'audit.view',
     'platform.registry.read',
     'platform.lifecycle.manage',
-    'customers.read',
+    'invoices.export',
+    'invoices.share',
+    'expenses.attach',
+    'reports.export',
+    'inbox.readOwn',
+    'inbox.manageOwn',
+    'sync.register',
+    'sync.read',
+    'billing.read',
   ]) {
     expect(ACTIVE_PERMISSION_SET.has(legacy)).toBe(false);
   }
-  expect(DEFAULT_ROLE_GRANTS[OWNER_ROLE_NAME]).toHaveLength(10);
-  expect(DEFAULT_ROLE_GRANTS[ADMIN_ROLE_NAME]).toHaveLength(8);
+  expect(ACTIVE_PERMISSION_SET.has('ledger.reverse')).toBe(true);
+  expect(ACTIVE_PERMISSION_SET.has('customers.read')).toBe(true);
+  expect(DEFAULT_ROLE_GRANTS[OWNER_ROLE_NAME]).toHaveLength(39);
+  expect(DEFAULT_ROLE_GRANTS[ADMIN_ROLE_NAME]).toHaveLength(34);
   expect(DEFAULT_ROLE_GRANTS[ADMIN_ROLE_NAME]).not.toContain('roles.manage');
   expect(DEFAULT_ROLE_GRANTS[ADMIN_ROLE_NAME]).not.toContain('audit.read');
-  expect(DEFAULT_ROLE_GRANTS[MANAGER_ROLE_NAME]).toEqual(['business.switch', 'business.read']);
-  expect(DEFAULT_ROLE_GRANTS[STAFF_ROLE_NAME]).toEqual(['business.switch', 'business.read']);
+  expect(DEFAULT_ROLE_GRANTS[ADMIN_ROLE_NAME]).not.toContain('ledger.reverse');
+  expect(DEFAULT_ROLE_GRANTS[ADMIN_ROLE_NAME]).not.toContain('invoices.reverse');
+  expect(DEFAULT_ROLE_GRANTS[ADMIN_ROLE_NAME]).not.toContain('payments.reverse');
+  expect(DEFAULT_ROLE_GRANTS[MANAGER_ROLE_NAME]).toHaveLength(19);
+  expect(DEFAULT_ROLE_GRANTS[STAFF_ROLE_NAME]).toHaveLength(8);
 });
 
 it('matches owner and system role names case-insensitively and evaluates subsets strictly', () => {

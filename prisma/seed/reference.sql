@@ -1,16 +1,18 @@
--- D-029 canonical permission vocabulary (idempotent; owner-approved 2026-12-18).
--- Replaces the unused Phase 04 stubs (verified zero references before replacement):
---   party.view, invoice.issue, payment.post, payment.allocate, audit.view,
---   platform.registry.read, platform.lifecycle.manage (ledger.reverse reserved for Phase 09).
--- Removes only unreferenced legacy stub codes on re-seed if a database was initialized earlier.
+-- D-029 + D-036 canonical permission vocabulary (idempotent; owner-approved 2026-12-18).
+-- Replaces unused Phase 04 stubs (ledger.reverse removed from delete list in Phase 09 because
+-- it is now activated as a canonical Phase 09 TENANT permission).
 DELETE FROM permissions p
-WHERE (p.scope = 'TENANT' AND p.code IN ('party.view','invoice.issue','payment.post','payment.allocate','ledger.reverse','audit.view')
+WHERE (p.scope = 'TENANT' AND p.code IN ('party.view','invoice.issue','payment.post','payment.allocate','audit.view')
        AND NOT EXISTS (SELECT 1 FROM tenant_grants tg WHERE tg.permission_id = p.id))
    OR (p.scope = 'PLATFORM' AND p.code IN ('platform.registry.read','platform.lifecycle.manage')
        AND NOT EXISTS (SELECT 1 FROM platform_grants pg WHERE pg.permission_id = p.id));
 
--- 10 Phase 08 active TENANT permissions (37 future codes remain RESERVED in PERMISSION_CATALOG.md)
+-- 39 active TENANT permissions (10 Phase 08 + 29 Phase 09 MVP).
+-- 2 Candidate (invoices.export, invoices.share), 6 other reserved (expenses.attach,
+-- reports.export, inbox.readOwn, inbox.manageOwn, sync.register, sync.read), and
+-- 1 excluded commercial code (billing.read, AQ-25) remain unseeded.
 INSERT INTO permissions(scope,code) VALUES
+ -- Phase 08 (10)
  ('TENANT','business.switch'),
  ('TENANT','business.read'),
  ('TENANT','business.update'),
@@ -21,7 +23,37 @@ INSERT INTO permissions(scope,code) VALUES
  ('TENANT','roles.read'),
  ('TENANT','roles.manage'),
  ('TENANT','audit.read'),
--- 16 PLATFORM permissions (isolated from tenant roles via ck_tenant_grants_scope; API-006/075-092 stay disabled)
+ -- Phase 09 MVP (29)
+ ('TENANT','customers.read'),
+ ('TENANT','customers.create'),
+ ('TENANT','customers.update'),
+ ('TENANT','customers.archive'),
+ ('TENANT','suppliers.read'),
+ ('TENANT','suppliers.create'),
+ ('TENANT','suppliers.update'),
+ ('TENANT','suppliers.archive'),
+ ('TENANT','ledger.read'),
+ ('TENANT','ledger.post'),
+ ('TENANT','ledger.reverse'),
+ ('TENANT','transactions.read'),
+ ('TENANT','transactions.post'),
+ ('TENANT','invoices.read'),
+ ('TENANT','invoices.create'),
+ ('TENANT','invoices.update'),
+ ('TENANT','invoices.deleteDraft'),
+ ('TENANT','invoices.issue'),
+ ('TENANT','invoices.reverse'),
+ ('TENANT','payments.read'),
+ ('TENANT','payments.record'),
+ ('TENANT','payments.allocate'),
+ ('TENANT','payments.reverse'),
+ ('TENANT','expenses.read'),
+ ('TENANT','expenses.create'),
+ ('TENANT','expenses.update'),
+ ('TENANT','expenses.post'),
+ ('TENANT','dashboard.read'),
+ ('TENANT','reports.read'),
+ -- 16 PLATFORM permissions (isolated from tenant roles via ck_tenant_grants_scope; API-006/075-092 stay disabled)
  ('PLATFORM','platform.analytics.read'),
  ('PLATFORM','platform.announcements.approve'),
  ('PLATFORM','platform.announcements.create'),

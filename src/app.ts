@@ -1,5 +1,6 @@
 import { authRoutes } from './modules/auth/routes.ts';
 import { tenancyRoutes } from './modules/tenants/routes.ts';
+import { coreBusinessRoutes } from './modules/core-business/routes.ts';
 import type { Transport } from './modules/auth/mail.ts';
 import { randomUUID } from 'node:crypto';
 import Fastify, { LogController, type FastifyBaseLogger } from 'fastify';
@@ -160,12 +161,31 @@ export function buildApp(
                 description: 'Required for all web mutations',
                 schema: { type: 'string' },
               });
-            if (
-              op === path.post &&
-              (url === '/api/v1/tenants' ||
-                url === '/api/v1/tenants/{tenantId}/invitations' ||
-                url === '/api/v1/tenants/{tenantId}/roles')
-            ) {
+            const idempotentPosts = new Set([
+              '/api/v1/tenants',
+              '/api/v1/tenants/{tenantId}/invitations',
+              '/api/v1/tenants/{tenantId}/roles',
+              '/api/v1/tenants/{tenantId}/customers',
+              '/api/v1/tenants/{tenantId}/customers/{id}/archive',
+              '/api/v1/tenants/{tenantId}/suppliers',
+              '/api/v1/tenants/{tenantId}/suppliers/{id}/archive',
+              '/api/v1/tenants/{tenantId}/accounts',
+              '/api/v1/tenants/{tenantId}/payment-methods',
+              '/api/v1/tenants/{tenantId}/expense-categories',
+              '/api/v1/tenants/{tenantId}/ledger/entries',
+              '/api/v1/tenants/{tenantId}/transactions',
+              '/api/v1/tenants/{tenantId}/transactions/{id}/reversals',
+              '/api/v1/tenants/{tenantId}/invoices',
+              '/api/v1/tenants/{tenantId}/invoices/{id}/issue',
+              '/api/v1/tenants/{tenantId}/invoices/{id}/cancellations',
+              '/api/v1/tenants/{tenantId}/payments',
+              '/api/v1/tenants/{tenantId}/payments/{id}/allocations',
+              '/api/v1/tenants/{tenantId}/payments/{id}/reversals',
+              '/api/v1/tenants/{tenantId}/expenses',
+              '/api/v1/tenants/{tenantId}/expenses/{id}/post',
+              '/api/v1/tenants/{tenantId}/expenses/{id}/reversals',
+            ]);
+            if (op === path.post && idempotentPosts.has(url)) {
               op.parameters.push({
                 name: 'Idempotency-Key',
                 in: 'header',
@@ -182,10 +202,7 @@ export function buildApp(
             }
             if (
               op === path.post &&
-              (url === '/api/v1/tenants' ||
-                url === '/api/v1/tenants/{tenantId}/invitations' ||
-                url === '/api/v1/tenants/{tenantId}/roles' ||
-                url === '/api/v1/me/invitations/accept')
+              (idempotentPosts.has(url) || url === '/api/v1/me/invitations/accept')
             ) {
               const ok = op.responses?.['200'];
               if (ok && !('$ref' in ok)) {
@@ -207,7 +224,10 @@ export function buildApp(
   app.register(async (instance) => {
     routes(instance, config.PROBE_TIMEOUT_MS);
     const auth = await authRoutes(instance, config, resources.mail);
-    if (auth) tenancyRoutes(instance, config, auth);
+    if (auth) {
+      tenancyRoutes(instance, config, auth);
+      coreBusinessRoutes(instance, config, auth);
+    }
   });
   return app;
 }

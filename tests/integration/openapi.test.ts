@@ -18,7 +18,7 @@ it('serves the exported contract with quota and failure schemas and local UI ass
         if (['get', 'post', 'put', 'patch', 'delete'].includes(method)) operationCount++;
       }
     }
-    expect(operationCount).toBe(35);
+    expect(operationCount).toBe(82);
     expect(spec.body).not.toMatch(/password_hash|passwordHash|refresh_verifiers/);
     const base = ['paths', '/api/v1', 'get', 'responses'];
     expect(spec.json<unknown>()).toHaveProperty(

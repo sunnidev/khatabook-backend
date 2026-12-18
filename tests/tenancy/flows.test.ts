@@ -336,7 +336,7 @@ afterAll(async () => {
 });
 
 describe('A. Direct database security and least-privilege boundaries (D-028)', () => {
-  it('enforces exact 108 tenancy column/action pairs, 2 DELETEs, 4 EXECUTEs and preserves 53 kf_identity pairs', async () => {
+  it('enforces exact 108 tenancy + 230 core-business column/action pairs, 4 DELETEs, 4 EXECUTEs and preserves 53 kf_identity pairs', async () => {
     expect((await app.inject('/health/ready')).statusCode).toBe(200);
 
     // 1. Preserve exact 53 kf_identity pairs
@@ -347,7 +347,8 @@ describe('A. Direct database security and least-privilege boundaries (D-028)', (
     );
     expect(idPairs.rows[0]?.n).toBe(53);
 
-    // 2. Exact tenancy.sql column/action pairs on kf_application (excluding local-grants.sql SELECT on tenants/parties)
+    // 2. Exact tenancy.sql (108) + core-business.sql (230) column/action pairs on kf_application
+    //    (excluding local-grants.sql SELECT on tenants/parties)
     const appPairs = await admin.query<{
       table_name: string;
       column_name: string;
@@ -360,7 +361,38 @@ describe('A. Direct database security and least-privilege boundaries (D-028)', (
          AND NOT (privilege_type = 'SELECT' AND table_name IN ('tenants','parties'))
        ORDER BY table_name, column_name, privilege_type`,
     );
-    expect(appPairs.rows).toHaveLength(108);
+    const tenancyTables = new Set([
+      'audit_events',
+      'invitations',
+      'memberships',
+      'operation_intents',
+      'permissions',
+      'role_assignments',
+      'tenant_creation_intents',
+      'tenant_grants',
+      'tenant_roles',
+      'tenant_settings',
+      'tenants',
+    ]);
+    const coreTables = new Set([
+      'accounts',
+      'addresses',
+      'allocations',
+      'document_series',
+      'expense_categories',
+      'expenses',
+      'invoice_lines',
+      'invoices',
+      'journal_lines',
+      'journals',
+      'outbox_events',
+      'parties',
+      'payment_methods',
+      'payments',
+    ]);
+    expect(appPairs.rows.filter((r) => tenancyTables.has(r.table_name))).toHaveLength(108);
+    expect(appPairs.rows.filter((r) => coreTables.has(r.table_name))).toHaveLength(230);
+    expect(appPairs.rows).toHaveLength(338);
     // Verify the +3 delta for invitations.invited_by_id
     expect(
       appPairs.rows
@@ -368,7 +400,7 @@ describe('A. Direct database security and least-privilege boundaries (D-028)', (
         .map((r) => r.privilege_type)
         .sort(),
     ).toEqual(['INSERT', 'SELECT', 'UPDATE']);
-    // Zero grants on sensitive/platform tables
+    // Zero grants on sensitive/platform/later-phase tables
     const forbiddenTables = [
       'users',
       'challenges',
@@ -379,16 +411,25 @@ describe('A. Direct database security and least-privilege boundaries (D-028)', (
       'platform_grants',
       'platform_assignments',
       'platform_audit',
+      'file_assets',
+      'export_requests',
+      'deliveries',
+      'inbox_items',
     ];
     expect(appPairs.rows.filter((r) => forbiddenTables.includes(r.table_name))).toHaveLength(0);
 
-    // 3. Exact 2 DELETE grants on kf_application
+    // 3. Exact 4 DELETE grants on kf_application (2 tenancy + 2 draft-only invoice DELETEs)
     const deletes = await admin.query<{ table_name: string }>(
       `SELECT table_name FROM information_schema.table_privileges
        WHERE grantee = 'kf_application' AND table_schema = 'public' AND privilege_type = 'DELETE'
        ORDER BY table_name`,
     );
-    expect(deletes.rows.map((r) => r.table_name)).toEqual(['role_assignments', 'tenant_grants']);
+    expect(deletes.rows.map((r) => r.table_name)).toEqual([
+      'invoice_lines',
+      'invoices',
+      'role_assignments',
+      'tenant_grants',
+    ]);
 
     // 4. Exact 4 SECURITY DEFINER lookup functions with pg_temp last, PUBLIC revoked, only kf_application EXECUTE
     const fns = [
@@ -618,10 +659,10 @@ describe('B. Business bootstrap and durable idempotency (API-013)', () => {
 
     const roles = await getRoles(user, biz.id);
     expect(roles.map((r) => `${r.name}:${r.permissions.length}`).sort()).toEqual([
-      'Business Admin:8',
-      'Business Owner:10',
-      'Manager:2',
-      'Staff:2',
+      'Business Admin:34',
+      'Business Owner:39',
+      'Manager:19',
+      'Staff:8',
     ]);
 
     // Same key + same payload replays 200 with Idempotency-Replayed: true
@@ -792,10 +833,16 @@ describe('C. Multi-tenancy, discovery, switching and business management (API-01
     ]);
     expect(ctxA.statusCode).toBe(200);
     expect(ctxB.statusCode).toBe(200);
-    expect(ctxA.json<{ data: { permissions: string[] } }>().data.permissions).toHaveLength(10);
+    expect(ctxA.json<{ data: { permissions: string[] } }>().data.permissions).toHaveLength(39);
     expect(ctxB.json<{ data: { permissions: string[] } }>().data.permissions).toEqual([
       'business.read',
       'business.switch',
+      'customers.read',
+      'expenses.read',
+      'invoices.create',
+      'invoices.read',
+      'payments.read',
+      'suppliers.read',
     ]);
 
     // Mallory gets 404 on both tenants and writes NO audit rows
@@ -920,7 +967,7 @@ describe('D. RBAC, custom roles, ceiling and concurrency (API-023..026)', () => 
     const biz = await mustCreateTenant(owner, 'RBAC Co');
     await inviteAndAccept(owner, biz.id, adminUser, 'Business Admin');
 
-    // Admin has 8 permissions (delegableByCaller=true for 8, false for 2)
+    // Admin has 34 permissions (delegableByCaller=true for 34, false for 5)
     const permsRes = await app.inject({
       url: `/api/v1/tenants/${biz.id}/permissions`,
       headers: bearer(adminUser.accessToken),
@@ -928,8 +975,8 @@ describe('D. RBAC, custom roles, ceiling and concurrency (API-023..026)', () => 
     });
     expect(permsRes.statusCode).toBe(200);
     const perms = permsRes.json<{ data: { code: string; delegableByCaller: boolean }[] }>().data;
-    expect(perms).toHaveLength(10);
-    expect(perms.filter((p) => p.delegableByCaller)).toHaveLength(8);
+    expect(perms).toHaveLength(39);
+    expect(perms.filter((p) => p.delegableByCaller)).toHaveLength(34);
 
     // Admin denied roles.manage and audit.read by default
     expect(
@@ -975,8 +1022,17 @@ describe('D. RBAC, custom roles, ceiling and concurrency (API-023..026)', () => 
     expect(replay.headers['idempotency-replayed']).toBe('true');
     expect(replay.json<{ data: Role }>().data.id).toBe(auditor.id);
 
-    // Reserved, unknown, and PLATFORM permissions rejected with 400
-    for (const bad of ['customers.read', 'platform.tenants.read', 'unknown.code', 'party.view']) {
+    // Candidate, reserved, excluded, unknown, and PLATFORM permissions rejected with 400
+    for (const bad of [
+      'invoices.export',
+      'invoices.share',
+      'expenses.attach',
+      'reports.export',
+      'billing.read',
+      'platform.tenants.read',
+      'unknown.code',
+      'party.view',
+    ]) {
       expect(
         (
           await app.inject({

@@ -26,6 +26,7 @@
     "test:coverage": "npm test -- --coverage",
     "test:auth": "node scripts/test-database.mjs --auth",
     "test:tenancy": "node scripts/test-database.mjs --tenancy",
+    "test:core": "node scripts/test-database.mjs --core",
     "test:infra": "node scripts/test-database.mjs --foundation",
     "db:migrate:deploy": "prisma migrate deploy",
     "openapi": "node scripts/export-openapi.ts",

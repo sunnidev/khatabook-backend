@@ -340,6 +340,60 @@ export async function inAuthorizedTenant<T>(
   return options.retry ? withSerializableRetry(run) : run().catch(mapReadError);
 }
 
+export async function lockAndVerifyActor(
+  tx: TenantTransaction,
+  tenantId: string,
+  ctx: TenantContext,
+  required: readonly TenantPermissionCode[],
+  resource: string,
+  resourceId: string,
+): Promise<MembershipAuthority> {
+  const [actor] = await tx.lockMemberships([ctx.membershipId]);
+  if (!actor || actor.status !== 'ACTIVE') {
+    throw new DeniedActionError(403, {
+      membershipId: ctx.membershipId,
+      action: 'MEMBERSHIP_SUSPENDED_ACCESS_DENIED',
+      resource,
+      resourceId,
+    });
+  }
+  const auth = await loadMembershipAuthority(tx, tenantId, actor.id);
+  for (const perm of required) {
+    if (!auth.permissions.has(perm)) {
+      throw new DeniedActionError(403, {
+        membershipId: actor.id,
+        action: 'AUTHORIZATION_DENIED',
+        resource,
+        resourceId,
+      });
+    }
+  }
+  return auth;
+}
+
+export async function inAuthorizedTenantAny<T>(
+  db: Database,
+  tenantId: string,
+  principal: AuthPrincipal,
+  requestId: string,
+  anyOf: readonly TenantPermissionCode[],
+  options: { lock?: boolean; retry?: boolean; resource: string; resourceId?: string },
+  work: (tx: TenantTransaction, ctx: TenantContext) => Promise<T>,
+): Promise<T> {
+  const resourceId = options.resourceId ?? tenantId;
+  return inAuthorizedTenant(db, tenantId, principal, requestId, [], options, (tx, ctx) => {
+    if (!anyOf.some((perm) => ctx.permissions.has(perm))) {
+      throw new DeniedActionError(403, {
+        membershipId: ctx.membershipId,
+        action: 'AUTHORIZATION_DENIED',
+        resource: options.resource,
+        resourceId,
+      });
+    }
+    return work(tx, ctx);
+  });
+}
+
 function mapReadError(error: unknown): never {
   if (error instanceof ApplicationError) throw error;
   throw databaseError(error, 'scoped-lookup');

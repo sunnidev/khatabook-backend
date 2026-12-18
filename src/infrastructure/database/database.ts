@@ -277,6 +277,357 @@ function delegates(tx: Prisma.TransactionClient, tenantId: string) {
           AND revoked_at IS NULL
           AND expires_at <= clock_timestamp()`;
     },
+    // Phase 09 narrow parameterized insert helpers (D-035): omit PostgreSQL @default columns
+    // so Prisma 7 never emits ungranted default columns on INSERT.
+    async insertParty(data: {
+      kind: 'CUSTOMER' | 'SUPPLIER';
+      code: string;
+      name: string;
+      phone: string | null;
+      email: string | null;
+      assignedToId: string | null;
+    }) {
+      const assigned = data.assignedToId ? uuid.parse(data.assignedToId) : null;
+      const [row] = await tx.$queryRaw<{ id: string; version: number }[]>`
+        INSERT INTO public.parties(tenant_id, kind, code, name, phone, email, assigned_to_id)
+        VALUES (${tenantId}::uuid, ${data.kind}::public.party_kind, ${data.code}, ${data.name}, ${data.phone}, ${data.email}, ${assigned}::uuid)
+        RETURNING id, version`;
+      if (!row) throw new Error('Party insert returned no row');
+      return row;
+    },
+    async insertAddress(data: {
+      partyId: string;
+      purpose: string;
+      addressText: string;
+      isDefault: boolean;
+    }) {
+      const pid = uuid.parse(data.partyId);
+      const [row] = await tx.$queryRaw<{ id: string }[]>`
+        INSERT INTO public.addresses(tenant_id, party_id, purpose, address_text, is_default)
+        VALUES (${tenantId}::uuid, ${pid}::uuid, ${data.purpose}, ${data.addressText}, ${data.isDefault})
+        RETURNING id`;
+      if (!row) throw new Error('Address insert returned no row');
+      return row;
+    },
+    async insertAccount(data: {
+      code: string;
+      name: string;
+      kind: 'ASSET' | 'LIABILITY' | 'EQUITY' | 'INCOME' | 'EXPENSE';
+      control:
+        | 'GENERAL'
+        | 'CASH'
+        | 'BANK'
+        | 'RECEIVABLE'
+        | 'PAYABLE'
+        | 'CUSTOMER_ADVANCE'
+        | 'SUPPLIER_ADVANCE'
+        | 'OPENING';
+    }) {
+      const [row] = await tx.$queryRaw<{ id: string }[]>`
+        INSERT INTO public.accounts(tenant_id, code, name, kind, control)
+        VALUES (${tenantId}::uuid, ${data.code}, ${data.name}, ${data.kind}::public.account_kind, ${data.control}::public.control_kind)
+        RETURNING id`;
+      if (!row) throw new Error('Account insert returned no row');
+      return row;
+    },
+    async insertExpenseCategory(data: { name: string; accountId: string }) {
+      const aid = uuid.parse(data.accountId);
+      const [row] = await tx.$queryRaw<{ id: string }[]>`
+        INSERT INTO public.expense_categories(tenant_id, name, account_id)
+        VALUES (${tenantId}::uuid, ${data.name}, ${aid}::uuid)
+        RETURNING id`;
+      if (!row) throw new Error('ExpenseCategory insert returned no row');
+      return row;
+    },
+    async insertPaymentMethod(data: { name: string; accountId: string }) {
+      const aid = uuid.parse(data.accountId);
+      const [row] = await tx.$queryRaw<{ id: string }[]>`
+        INSERT INTO public.payment_methods(tenant_id, name, account_id)
+        VALUES (${tenantId}::uuid, ${data.name}, ${aid}::uuid)
+        RETURNING id`;
+      if (!row) throw new Error('PaymentMethod insert returned no row');
+      return row;
+    },
+    async insertDocumentSeries(data: { kind: string; prefix: string }) {
+      const [row] = await tx.$queryRaw<{ id: string }[]>`
+        INSERT INTO public.document_series(tenant_id, kind, prefix)
+        VALUES (${tenantId}::uuid, ${data.kind}, ${data.prefix})
+        RETURNING id`;
+      if (!row) throw new Error('DocumentSeries insert returned no row');
+      return row;
+    },
+    async insertJournal(data: {
+      intentId: string;
+      bookDate: string;
+      description: string;
+      reverseOfId: string | null;
+      reason: string | null;
+    }) {
+      const iid = uuid.parse(data.intentId);
+      const rev = data.reverseOfId ? uuid.parse(data.reverseOfId) : null;
+      const [row] = await tx.$queryRaw<{ id: string; created_at: Date }[]>`
+        INSERT INTO public.journals(tenant_id, intent_id, book_date, description, reverse_of_id, reason)
+        VALUES (${tenantId}::uuid, ${iid}::uuid, ${data.bookDate}::date, ${data.description}, ${rev}::uuid, ${data.reason})
+        RETURNING id, created_at`;
+      if (!row) throw new Error('Journal insert returned no row');
+      return row;
+    },
+    async insertJournalLine(data: {
+      journalId: string;
+      lineNo: number;
+      accountId: string;
+      partyId: string | null;
+      side: 'DEBIT' | 'CREDIT';
+      amount: string;
+    }) {
+      const jid = uuid.parse(data.journalId);
+      const aid = uuid.parse(data.accountId);
+      const pid = data.partyId ? uuid.parse(data.partyId) : null;
+      await tx.$executeRaw`
+        INSERT INTO public.journal_lines(tenant_id, journal_id, line_no, account_id, party_id, side, amount)
+        VALUES (${tenantId}::uuid, ${jid}::uuid, ${data.lineNo}::integer, ${aid}::uuid, ${pid}::uuid, ${data.side}::public.side, ${data.amount}::numeric(20,2))`;
+    },
+    async markJournalPosted(journalId: string) {
+      const jid = uuid.parse(journalId);
+      await tx.$executeRaw`
+        UPDATE public.journals SET status = 'POSTED'::public.post_state
+        WHERE tenant_id = ${tenantId}::uuid AND id = ${jid}::uuid`;
+    },
+    async insertInvoiceDraft(data: {
+      partyId: string;
+      creatorId: string;
+      bookDate: string;
+      dueDate: string | null;
+      billingAddress: string | null;
+      total: string;
+    }) {
+      const pid = uuid.parse(data.partyId);
+      const cid = uuid.parse(data.creatorId);
+      const [row] = await tx.$queryRaw<{ id: string; version: number }[]>`
+        INSERT INTO public.invoices(tenant_id, party_id, creator_id, book_date, due_date, billing_address, total)
+        VALUES (${tenantId}::uuid, ${pid}::uuid, ${cid}::uuid, ${data.bookDate}::date, ${data.dueDate}::date, ${data.billingAddress}, ${data.total}::numeric(20,2))
+        RETURNING id, version`;
+      if (!row) throw new Error('Invoice insert returned no row');
+      return row;
+    },
+    async insertInvoiceLine(data: {
+      invoiceId: string;
+      lineNo: number;
+      description: string;
+      quantity: string;
+      unitPrice: string;
+      discount: string;
+      tax: string;
+      lineTotal: string;
+    }) {
+      const iid = uuid.parse(data.invoiceId);
+      await tx.$executeRaw`
+        INSERT INTO public.invoice_lines(tenant_id, invoice_id, line_no, description, quantity, unit_price, discount, tax, line_total)
+        VALUES (${tenantId}::uuid, ${iid}::uuid, ${data.lineNo}::integer, ${data.description}, ${data.quantity}::numeric(18,4), ${data.unitPrice}::numeric(20,6), ${data.discount}::numeric(20,2), ${data.tax}::numeric(20,2), ${data.lineTotal}::numeric(20,2))`;
+    },
+    async insertExpenseDraft(data: {
+      categoryId: string;
+      creatorId: string;
+      supplierId: string | null;
+      methodId: string | null;
+      bookDate: string;
+      amount: string;
+      description: string;
+    }) {
+      const catId = uuid.parse(data.categoryId);
+      const cid = uuid.parse(data.creatorId);
+      const sid = data.supplierId ? uuid.parse(data.supplierId) : null;
+      const mid = data.methodId ? uuid.parse(data.methodId) : null;
+      const [row] = await tx.$queryRaw<{ id: string; version: number }[]>`
+        INSERT INTO public.expenses(tenant_id, category_id, creator_id, supplier_id, method_id, book_date, amount, description)
+        VALUES (${tenantId}::uuid, ${catId}::uuid, ${cid}::uuid, ${sid}::uuid, ${mid}::uuid, ${data.bookDate}::date, ${data.amount}::numeric(20,2), ${data.description})
+        RETURNING id, version`;
+      if (!row) throw new Error('Expense insert returned no row');
+      return row;
+    },
+    async insertPayment(data: {
+      partyId: string;
+      methodId: string;
+      journalId: string;
+      direction: 'IN' | 'OUT';
+      bookDate: string;
+      amount: string;
+      reference: string | null;
+    }) {
+      const pid = uuid.parse(data.partyId);
+      const mid = uuid.parse(data.methodId);
+      const jid = uuid.parse(data.journalId);
+      const [row] = await tx.$queryRaw<{ id: string }[]>`
+        INSERT INTO public.payments(tenant_id, party_id, method_id, journal_id, direction, book_date, amount, reference)
+        VALUES (${tenantId}::uuid, ${pid}::uuid, ${mid}::uuid, ${jid}::uuid, ${data.direction}::public.direction, ${data.bookDate}::date, ${data.amount}::numeric(20,2), ${data.reference})
+        RETURNING id`;
+      if (!row) throw new Error('Payment insert returned no row');
+      return row;
+    },
+    async insertAllocation(data: {
+      paymentId: string;
+      invoiceId: string | null;
+      expenseId: string | null;
+      journalId: string;
+      undoOfId: string | null;
+      amount: string;
+    }) {
+      const payId = uuid.parse(data.paymentId);
+      const invId = data.invoiceId ? uuid.parse(data.invoiceId) : null;
+      const expId = data.expenseId ? uuid.parse(data.expenseId) : null;
+      const jid = uuid.parse(data.journalId);
+      const undoId = data.undoOfId ? uuid.parse(data.undoOfId) : null;
+      const [row] = await tx.$queryRaw<{ id: string }[]>`
+        INSERT INTO public.allocations(tenant_id, payment_id, invoice_id, expense_id, journal_id, undo_of_id, amount)
+        VALUES (${tenantId}::uuid, ${payId}::uuid, ${invId}::uuid, ${expId}::uuid, ${jid}::uuid, ${undoId}::uuid, ${data.amount}::numeric(20,2))
+        RETURNING id`;
+      if (!row) throw new Error('Allocation insert returned no row');
+      return row;
+    },
+    async insertOutboxEvent(data: {
+      intentId: string | null;
+      eventType: string;
+      subjectId: string;
+    }) {
+      const iid = data.intentId ? uuid.parse(data.intentId) : null;
+      const sid = uuid.parse(data.subjectId);
+      await tx.$executeRaw`
+        INSERT INTO public.outbox_events(tenant_id, intent_id, event_type, subject_id)
+        VALUES (${tenantId}::uuid, ${iid}::uuid, ${data.eventType}, ${sid}::uuid)`;
+    },
+    // Deterministic FOR UPDATE lock helpers (Phase 09 lock order):
+    // 1. tenants 2. tenant_settings 3. memberships 4. document_series 5. parties
+    // 6. accounts 7. invoices 8. expenses 9. payments 10. journals
+    async lockDocumentSeries(kind: string, prefix: string) {
+      const [row] = await tx.$queryRaw<
+        { id: string; kind: string; prefix: string; last_value: bigint }[]
+      >`SELECT id, kind, prefix, last_value FROM public.document_series
+        WHERE tenant_id = ${tenantId}::uuid AND kind = ${kind} AND prefix = ${prefix} FOR UPDATE`;
+      return row;
+    },
+    async incrementDocumentSeries(id: string) {
+      const sid = uuid.parse(id);
+      const [row] = await tx.$queryRaw<{ last_value: bigint }[]>`
+        UPDATE public.document_series SET last_value = last_value + 1
+        WHERE tenant_id = ${tenantId}::uuid AND id = ${sid}::uuid RETURNING last_value`;
+      if (!row) throw new Error('DocumentSeries increment returned no row');
+      return row.last_value;
+    },
+    async lockParties(ids: readonly string[]) {
+      const parsed = [...new Set(uuidArray.parse(ids))].sort();
+      if (!parsed.length) return [];
+      const list = Prisma.join(parsed.map((id) => Prisma.sql`${id}::uuid`));
+      return tx.$queryRaw<
+        {
+          id: string;
+          kind: 'CUSTOMER' | 'SUPPLIER';
+          code: string;
+          name: string;
+          phone: string | null;
+          email: string | null;
+          archived_at: Date | null;
+          version: number;
+        }[]
+      >`SELECT id, kind, code, name, phone, email, archived_at, version FROM public.parties
+        WHERE tenant_id = ${tenantId}::uuid AND id IN (${list}) ORDER BY id ASC FOR UPDATE`;
+    },
+    async lockAccounts(ids: readonly string[]) {
+      const parsed = [...new Set(uuidArray.parse(ids))].sort();
+      if (!parsed.length) return [];
+      const list = Prisma.join(parsed.map((id) => Prisma.sql`${id}::uuid`));
+      return tx.$queryRaw<
+        {
+          id: string;
+          code: string;
+          name: string;
+          kind: 'ASSET' | 'LIABILITY' | 'EQUITY' | 'INCOME' | 'EXPENSE';
+          control:
+            | 'GENERAL'
+            | 'CASH'
+            | 'BANK'
+            | 'RECEIVABLE'
+            | 'PAYABLE'
+            | 'CUSTOMER_ADVANCE'
+            | 'SUPPLIER_ADVANCE'
+            | 'OPENING';
+          archived_at: Date | null;
+        }[]
+      >`SELECT id, code, name, kind, control, archived_at FROM public.accounts
+        WHERE tenant_id = ${tenantId}::uuid AND id IN (${list}) ORDER BY id ASC FOR UPDATE`;
+    },
+    async lockInvoices(ids: readonly string[]) {
+      const parsed = [...new Set(uuidArray.parse(ids))].sort();
+      if (!parsed.length) return [];
+      const list = Prisma.join(parsed.map((id) => Prisma.sql`${id}::uuid`));
+      return tx.$queryRaw<
+        {
+          id: string;
+          party_id: string;
+          journal_id: string | null;
+          series_id: string | null;
+          number: bigint | null;
+          book_date: Date;
+          total: string;
+          version: number;
+          billing_address: string | null;
+        }[]
+      >`SELECT id, party_id, journal_id, series_id, number, book_date, total::text, version, billing_address
+        FROM public.invoices WHERE tenant_id = ${tenantId}::uuid AND id IN (${list}) ORDER BY id ASC FOR UPDATE`;
+    },
+    async lockExpenses(ids: readonly string[]) {
+      const parsed = [...new Set(uuidArray.parse(ids))].sort();
+      if (!parsed.length) return [];
+      const list = Prisma.join(parsed.map((id) => Prisma.sql`${id}::uuid`));
+      return tx.$queryRaw<
+        {
+          id: string;
+          category_id: string;
+          supplier_id: string | null;
+          method_id: string | null;
+          journal_id: string | null;
+          book_date: Date;
+          amount: string;
+          description: string;
+          version: number;
+        }[]
+      >`SELECT id, category_id, supplier_id, method_id, journal_id, book_date, amount::text, description, version
+        FROM public.expenses WHERE tenant_id = ${tenantId}::uuid AND id IN (${list}) ORDER BY id ASC FOR UPDATE`;
+    },
+    async lockPayments(ids: readonly string[]) {
+      const parsed = [...new Set(uuidArray.parse(ids))].sort();
+      if (!parsed.length) return [];
+      const list = Prisma.join(parsed.map((id) => Prisma.sql`${id}::uuid`));
+      return tx.$queryRaw<
+        {
+          id: string;
+          party_id: string;
+          method_id: string;
+          journal_id: string;
+          direction: 'IN' | 'OUT';
+          book_date: Date;
+          amount: string;
+          reference: string | null;
+        }[]
+      >`SELECT id, party_id, method_id, journal_id, direction, book_date, amount::text, reference
+        FROM public.payments WHERE tenant_id = ${tenantId}::uuid AND id IN (${list}) ORDER BY id ASC FOR UPDATE`;
+    },
+    async lockJournals(ids: readonly string[]) {
+      const parsed = [...new Set(uuidArray.parse(ids))].sort();
+      if (!parsed.length) return [];
+      const list = Prisma.join(parsed.map((id) => Prisma.sql`${id}::uuid`));
+      return tx.$queryRaw<
+        {
+          id: string;
+          book_date: Date;
+          description: string;
+          status: 'DRAFT' | 'POSTED';
+          reverse_of_id: string | null;
+          reason: string | null;
+          created_at: Date;
+        }[]
+      >`SELECT id, book_date, description, status, reverse_of_id, reason, created_at
+        FROM public.journals WHERE tenant_id = ${tenantId}::uuid AND id IN (${list}) ORDER BY id ASC FOR UPDATE`;
+    },
   });
 }
 export type TenantTransaction = ReturnType<typeof delegates>;

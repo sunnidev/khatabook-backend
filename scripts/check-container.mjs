@@ -30,7 +30,9 @@ async function port() {
 }
 const auth = process.argv.includes('--auth');
 const tenancy = process.argv.includes('--tenancy');
+const core = process.argv.includes('--core');
 assert.ok(!tenancy || auth, '--tenancy requires --auth');
+assert.ok(!core || tenancy, '--core requires --tenancy');
 const env = {
   ...process.env,
   COMPOSE_DISABLE_ENV_FILE: '1',
@@ -175,6 +177,7 @@ async function provision() {
     if (auth) await client.query(readFileSync('prisma/access/identity.sql', 'utf8'));
     if (tenancy) {
       await client.query(readFileSync('prisma/access/tenancy.sql', 'utf8'));
+      await client.query(readFileSync('prisma/access/core-business.sql', 'utf8'));
       await client.query(readFileSync('prisma/seed/reference.sql', 'utf8'));
     }
     for (const id of tenants) {
@@ -440,6 +443,152 @@ try {
       await identity(second, `tenants/${tid}/context`, 403, undefined, staffPair.accessToken);
       await wait(5200);
       console.log('PASS two-instance tenancy create/replay, invite/accept and immediate suspend');
+      if (core) {
+        const methods = await identity(
+          second,
+          `tenants/${tid}/payment-methods`,
+          200,
+          undefined,
+          pair.accessToken,
+        );
+        const cash = methods.data.find((m) => m.name === 'Cash');
+        assert.ok(cash);
+        const cust = await identity(
+          base,
+          `tenants/${tid}/customers`,
+          201,
+          { code: 'CTR-C1', name: 'Container Buyer' },
+          pair.accessToken,
+          { 'idempotency-key': 'cc-' + token() },
+        );
+        const draft1 = await identity(
+          base,
+          `tenants/${tid}/invoices`,
+          201,
+          {
+            partyId: cust.data.id,
+            bookDate: '2026-12-01',
+            lines: [{ description: 'Item', quantity: '1', unitPrice: '100', taxRate: '10' }],
+          },
+          pair.accessToken,
+          { 'idempotency-key': 'ci1-' + token() },
+        );
+        await wait(5200);
+        const issKey = 'iss-' + token();
+        const issued = await identity(
+          second,
+          `tenants/${tid}/invoices/${draft1.data.id}/issue`,
+          200,
+          { version: 1 },
+          pair.accessToken,
+          { 'idempotency-key': issKey },
+        );
+        assert.equal(issued.data.formattedNumber, 'INV-1');
+        assert.equal(issued.data.total, '110.00');
+        const issReplay = await identity(
+          base,
+          `tenants/${tid}/invoices/${draft1.data.id}/issue`,
+          200,
+          { version: 1 },
+          pair.accessToken,
+          { 'idempotency-key': issKey },
+        );
+        assert.equal(issReplay.data.formattedNumber, 'INV-1');
+        await identity(
+          base,
+          `tenants/${tid}/payments`,
+          201,
+          {
+            partyId: cust.data.id,
+            methodId: cash.id,
+            direction: 'IN',
+            bookDate: '2026-12-02',
+            amount: '110.00',
+            allocations: [{ invoiceId: draft1.data.id, amount: '110.00' }],
+          },
+          pair.accessToken,
+          { 'idempotency-key': 'cp1-' + token() },
+        );
+        const tb = await identity(
+          second,
+          `tenants/${tid}/reports/trial-balance`,
+          200,
+          undefined,
+          pair.accessToken,
+        );
+        assert.equal(tb.data.summary.balanced, true);
+        assert.equal(tb.data.summary.totalDebit, '110.00');
+        assert.equal(tb.data.summary.totalCredit, '110.00');
+        await wait(5200);
+        const draft2 = await identity(
+          base,
+          `tenants/${tid}/invoices`,
+          201,
+          {
+            partyId: cust.data.id,
+            bookDate: '2026-12-03',
+            lines: [{ description: 'Item 2', quantity: '1', unitPrice: '50' }],
+          },
+          pair.accessToken,
+          { 'idempotency-key': 'ci2-' + token() },
+        );
+        await identity(
+          base,
+          `tenants/${tid}/invoices/${draft2.data.id}/issue`,
+          200,
+          { version: 1 },
+          pair.accessToken,
+          { 'idempotency-key': 'iss2-' + token() },
+        );
+        const adv = await identity(
+          second,
+          `tenants/${tid}/payments`,
+          201,
+          {
+            partyId: cust.data.id,
+            methodId: cash.id,
+            direction: 'IN',
+            bookDate: '2026-12-03',
+            amount: '100.00',
+          },
+          pair.accessToken,
+          { 'idempotency-key': 'cp2-' + token() },
+        );
+        await wait(5200);
+        const alloc = (host) =>
+          fetch(`${host}/api/v1/tenants/${tid}/payments/${adv.data.id}/allocations`, {
+            method: 'POST',
+            headers: {
+              'x-kf-client': 'mobile',
+              'content-type': 'application/json',
+              authorization: 'Bearer ' + pair.accessToken,
+              'idempotency-key': 'al-' + token(),
+            },
+            body: JSON.stringify({
+              bookDate: '2026-12-03',
+              allocations: [{ invoiceId: draft2.data.id, amount: '50.00' }],
+            }),
+            signal: AbortSignal.timeout(4500),
+          }).then(async (r) => {
+            noSecrets(await r.text());
+            return r.status;
+          });
+        const race = (await Promise.all([alloc(base), alloc(second)])).sort((a, b) => a - b);
+        assert.deepEqual(race, [201, 409]);
+        const inv2After = await identity(
+          second,
+          `tenants/${tid}/invoices/${draft2.data.id}`,
+          200,
+          undefined,
+          pair.accessToken,
+        );
+        assert.equal(inv2After.data.status, 'PAID');
+        assert.equal(inv2After.data.outstanding, '0.00');
+        await wait(5200);
+        console.log(
+          'PASS two-instance core business invoice/issue/replay/payment/trial-balance and competing allocation',
+        );
+      }
     }
   }
   compose('stop', 'redis');

@@ -8,18 +8,47 @@ import { problem } from '../shared/problems.ts';
 import { registerQuota } from './quota.ts';
 
 const headers = ['content-type', 'x-correlation-id'];
-// Explicit narrow allowlist of non-auth same-origin browser mutation routes (no wildcards).
+// Explicit narrow allowlist of non-auth same-origin browser mutation METHOD + path operations
+// (10 inherited Phase 07-08 + 26 Phase 09 = 36 exact entries; zero wildcards).
 const webMutationRoutes = new Set([
-  '/api/v1/me/sessions/:id',
-  '/api/v1/me/invitations/accept',
-  '/api/v1/tenants',
-  '/api/v1/tenants/:tenantId/business',
-  '/api/v1/tenants/:tenantId/invitations',
-  '/api/v1/tenants/:tenantId/invitations/:id',
-  '/api/v1/tenants/:tenantId/invitations/:id/resend',
-  '/api/v1/tenants/:tenantId/members/:id',
-  '/api/v1/tenants/:tenantId/roles',
-  '/api/v1/tenants/:tenantId/roles/:id',
+  // Inherited Phase 07-08 (10)
+  'DELETE /api/v1/me/sessions/:id',
+  'POST /api/v1/me/invitations/accept',
+  'POST /api/v1/tenants',
+  'PATCH /api/v1/tenants/:tenantId/business',
+  'POST /api/v1/tenants/:tenantId/invitations',
+  'DELETE /api/v1/tenants/:tenantId/invitations/:id',
+  'POST /api/v1/tenants/:tenantId/invitations/:id/resend',
+  'PATCH /api/v1/tenants/:tenantId/members/:id',
+  'POST /api/v1/tenants/:tenantId/roles',
+  'PATCH /api/v1/tenants/:tenantId/roles/:id',
+  // Phase 09 Core Business (26)
+  'POST /api/v1/tenants/:tenantId/customers',
+  'PATCH /api/v1/tenants/:tenantId/customers/:id',
+  'POST /api/v1/tenants/:tenantId/customers/:id/archive',
+  'POST /api/v1/tenants/:tenantId/suppliers',
+  'PATCH /api/v1/tenants/:tenantId/suppliers/:id',
+  'POST /api/v1/tenants/:tenantId/suppliers/:id/archive',
+  'POST /api/v1/tenants/:tenantId/accounts',
+  'PATCH /api/v1/tenants/:tenantId/accounts/:id',
+  'POST /api/v1/tenants/:tenantId/accounting/initialize',
+  'POST /api/v1/tenants/:tenantId/payment-methods',
+  'POST /api/v1/tenants/:tenantId/expense-categories',
+  'POST /api/v1/tenants/:tenantId/ledger/entries',
+  'POST /api/v1/tenants/:tenantId/transactions',
+  'POST /api/v1/tenants/:tenantId/transactions/:id/reversals',
+  'POST /api/v1/tenants/:tenantId/invoices',
+  'PATCH /api/v1/tenants/:tenantId/invoices/:id',
+  'DELETE /api/v1/tenants/:tenantId/invoices/:id',
+  'POST /api/v1/tenants/:tenantId/invoices/:id/issue',
+  'POST /api/v1/tenants/:tenantId/invoices/:id/cancellations',
+  'POST /api/v1/tenants/:tenantId/payments',
+  'POST /api/v1/tenants/:tenantId/payments/:id/allocations',
+  'POST /api/v1/tenants/:tenantId/payments/:id/reversals',
+  'POST /api/v1/tenants/:tenantId/expenses',
+  'PATCH /api/v1/tenants/:tenantId/expenses/:id',
+  'POST /api/v1/tenants/:tenantId/expenses/:id/post',
+  'POST /api/v1/tenants/:tenantId/expenses/:id/reversals',
 ]);
 export const securityPlugin = fp<{ config: Config }>(
   async function security(app, { config: c }) {
@@ -68,7 +97,8 @@ export const securityPlugin = fp<{ config: Config }>(
           c.auth &&
           supplied === c.auth.AUTH_WEB_ORIGIN &&
           (req.routeOptions.url?.startsWith('/api/v1/auth/') ||
-            (req.routeOptions.url !== undefined && webMutationRoutes.has(req.routeOptions.url)))
+            (req.routeOptions.url !== undefined &&
+              webMutationRoutes.has(`${req.method} ${req.routeOptions.url}`)))
         )
       )
         return problem(req, reply, 403);
