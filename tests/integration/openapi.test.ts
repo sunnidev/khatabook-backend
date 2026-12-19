@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { temporaryKeys } from '../helpers/keys.ts';
 import { readFile } from 'node:fs/promises';
 import { expect, it } from 'vitest';
@@ -11,7 +12,34 @@ it('serves the exported contract with quota and failure schemas and local UI ass
     const parsed = spec.json<{
       paths: Record<string, Record<string, { operationId?: string }>>;
     }>();
-    expect(parsed).toEqual(JSON.parse(await readFile('docs/openapi.json', 'utf8')));
+    const platform = buildApp(
+      config({
+        ...keys.env,
+        NODE_ENV: 'development',
+        PLATFORM_ENABLED: 'true',
+        PLATFORM_DATABASE_URL:
+          'postgresql://kf_platform:' + randomBytes(24).toString('hex') + '@127.0.0.1:1/test',
+        PLATFORM_SIGNING_KEY: randomBytes(32).toString('hex'),
+        PLATFORM_STATE_KEY: randomBytes(32).toString('hex'),
+        PLATFORM_FACTOR_KEY: randomBytes(32).toString('hex'),
+      }),
+      fixtures(),
+    );
+    try {
+      const full = (await platform.inject('/docs/json')).json<typeof parsed>();
+      expect(full).toEqual(JSON.parse(await readFile('docs/openapi.json', 'utf8')));
+      expect(Object.values(full.paths).flatMap(Object.keys)).toHaveLength(106);
+      const stripped = structuredClone(full) as typeof full & {
+        components: { securitySchemes: Record<string, unknown> };
+      };
+      for (const path of Object.keys(stripped.paths))
+        if (path.startsWith('/api/v1/platform/')) delete stripped.paths[path];
+      delete stripped.components.securitySchemes.platformAccess;
+      delete stripped.components.securitySchemes.platformRefresh;
+      expect(parsed).toEqual(stripped);
+    } finally {
+      await platform.close();
+    }
     let operationCount = 0;
     for (const methods of Object.values(parsed.paths)) {
       for (const method of Object.keys(methods)) {

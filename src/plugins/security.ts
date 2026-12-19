@@ -11,6 +11,17 @@ const headers = ['content-type', 'x-correlation-id'];
 // Explicit narrow allowlist of non-auth same-origin browser mutation METHOD + path operations
 // (10 inherited Phase 07-08 + 26 Phase 09 = 36 exact entries; zero wildcards).
 const webMutationRoutes = new Set([
+  'POST /api/v1/platform/sessions',
+  'POST /api/v1/platform/sessions/refresh',
+  'POST /api/v1/platform/sessions/step-up',
+  'POST /api/v1/platform/logout',
+  'DELETE /api/v1/platform/sessions/:id',
+  'POST /api/v1/platform/tenants/:id/transitions',
+  'PATCH /api/v1/platform/users/:id',
+  'PATCH /api/v1/platform/roles/:id',
+  'POST /api/v1/platform/announcements',
+  'POST /api/v1/platform/announcements/:id/publish',
+  'PATCH /api/v1/platform/settings',
   // Inherited Phase 07-08 (10)
   'DELETE /api/v1/me/sessions/:id',
   'POST /api/v1/me/invitations/accept',

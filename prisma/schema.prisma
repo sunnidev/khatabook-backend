@@ -92,22 +92,29 @@ enum Direction {
 
 /// Auth | Global master | Verified identity shared across businesses
 model User {
-  id                       String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  email                    String
-  passwordHash             String               @map("password_hash")
-  verifiedAt               DateTime?            @map("verified_at") @db.Timestamptz(3)
-  disabledAt               DateTime?            @map("disabled_at") @db.Timestamptz(3)
-  locale                   String               @default("en")
-  theme                    String               @default("light")
-  createdAt                DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
-  challengeAsUser          Challenge[]          @relation("Challenge_user")
-  deviceAsUser             Device[]             @relation("Device_user")
-  sessionAsUser            Session[]            @relation("Session_user")
-  platformAssignmentAsUser PlatformAssignment[] @relation("PlatformAssignment_user")
-  membershipAsUser         Membership[]         @relation("Membership_user")
-  platformAuditAsActor       PlatformAudit[]        @relation("PlatformAudit_actor")
-  announcementAsAuthor       Announcement[]         @relation("Announcement_author")
-  tenantCreationIntentAsUser TenantCreationIntent[] @relation("TenantCreationIntent_user")
+  version                        Int                       @default(1)
+  announcementByApproved         Announcement[]            @relation("Announcement_approved_by_id")
+  platformSettingByUpdated       PlatformSetting[]         @relation("PlatformSetting_updated_by_id")
+  platformOperationIntentByActor PlatformOperationIntent[] @relation("PlatformOperationIntent_actor_id")
+  operatorMfaFactorByUser        OperatorMfaFactor?        @relation("OperatorMfaFactor_user_id")
+  operatorRecoveryCodeByUser     OperatorRecoveryCode[]    @relation("OperatorRecoveryCode_user_id")
+  platformSessionByUser          PlatformSession[]         @relation("PlatformSession_user_id")
+  id                             String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email                          String
+  passwordHash                   String                    @map("password_hash")
+  verifiedAt                     DateTime?                 @map("verified_at") @db.Timestamptz(3)
+  disabledAt                     DateTime?                 @map("disabled_at") @db.Timestamptz(3)
+  locale                         String                    @default("en")
+  theme                          String                    @default("light")
+  createdAt                      DateTime                  @default(now()) @map("created_at") @db.Timestamptz(3)
+  challengeAsUser                Challenge[]               @relation("Challenge_user")
+  deviceAsUser                   Device[]                  @relation("Device_user")
+  sessionAsUser                  Session[]                 @relation("Session_user")
+  platformAssignmentAsUser       PlatformAssignment[]      @relation("PlatformAssignment_user")
+  membershipAsUser               Membership[]              @relation("Membership_user")
+  platformAuditAsActor           PlatformAudit[]           @relation("PlatformAudit_actor")
+  announcementAsAuthor           Announcement[]            @relation("Announcement_author")
+  tenantCreationIntentAsUser     TenantCreationIntent[]    @relation("TenantCreationIntent_user")
 
   @@unique([email])
   @@map("users")
@@ -188,6 +195,7 @@ model Permission {
 
 /// RBAC | Global master | Platform console role definition
 model PlatformRole {
+  version                  Int                  @default(1)
   id                       String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name                     String
   platformGrantAsRole      PlatformGrant[]      @relation("PlatformGrant_role")
@@ -224,36 +232,36 @@ model PlatformAssignment {
 
 /// Tenancy | Tenant master | Business registry and lifecycle root
 model Tenant {
-  id                      String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  slug                    String
-  name                    String
-  status                  TenantState       @default(ACTIVE)
-  createdAt               DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
-  archivedAt              DateTime?         @map("archived_at") @db.Timestamptz(3)
-  tenantSettingsAsTenant  TenantSettings?   @relation("TenantSettings_tenant")
-  membershipAsTenant      Membership[]      @relation("Membership_tenant")
-  tenantRoleAsTenant      TenantRole[]      @relation("TenantRole_tenant")
-  tenantGrantAsTenant     TenantGrant[]     @relation("TenantGrant_tenant")
-  roleAssignmentAsTenant  RoleAssignment[]  @relation("RoleAssignment_tenant")
-  invitationAsTenant      Invitation[]      @relation("Invitation_tenant")
-  partyAsTenant           Party[]           @relation("Party_tenant")
-  addressAsTenant         Address[]         @relation("Address_tenant")
-  accountAsTenant         Account[]         @relation("Account_tenant")
-  expenseCategoryAsTenant ExpenseCategory[] @relation("ExpenseCategory_tenant")
-  paymentMethodAsTenant   PaymentMethod[]   @relation("PaymentMethod_tenant")
-  documentSeriesAsTenant  DocumentSeries[]  @relation("DocumentSeries_tenant")
-  operationIntentAsTenant OperationIntent[] @relation("OperationIntent_tenant")
-  journalAsTenant         Journal[]         @relation("Journal_tenant")
-  journalLineAsTenant     JournalLine[]     @relation("JournalLine_tenant")
-  invoiceAsTenant         Invoice[]         @relation("Invoice_tenant")
-  invoiceLineAsTenant     InvoiceLine[]     @relation("InvoiceLine_tenant")
-  expenseAsTenant         Expense[]         @relation("Expense_tenant")
-  paymentAsTenant         Payment[]         @relation("Payment_tenant")
-  allocationAsTenant      Allocation[]      @relation("Allocation_tenant")
-  auditEventAsTenant      AuditEvent[]      @relation("AuditEvent_tenant")
-  outboxEventAsTenant     OutboxEvent[]     @relation("OutboxEvent_tenant")
-  deliveryAsTenant        Delivery[]        @relation("Delivery_tenant")
-  inboxItemAsTenant       InboxItem[]       @relation("InboxItem_tenant")
+  id                           String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug                         String
+  name                         String
+  status                       TenantState           @default(ACTIVE)
+  createdAt                    DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  archivedAt                   DateTime?             @map("archived_at") @db.Timestamptz(3)
+  tenantSettingsAsTenant       TenantSettings?       @relation("TenantSettings_tenant")
+  membershipAsTenant           Membership[]          @relation("Membership_tenant")
+  tenantRoleAsTenant           TenantRole[]          @relation("TenantRole_tenant")
+  tenantGrantAsTenant          TenantGrant[]         @relation("TenantGrant_tenant")
+  roleAssignmentAsTenant       RoleAssignment[]      @relation("RoleAssignment_tenant")
+  invitationAsTenant           Invitation[]          @relation("Invitation_tenant")
+  partyAsTenant                Party[]               @relation("Party_tenant")
+  addressAsTenant              Address[]             @relation("Address_tenant")
+  accountAsTenant              Account[]             @relation("Account_tenant")
+  expenseCategoryAsTenant      ExpenseCategory[]     @relation("ExpenseCategory_tenant")
+  paymentMethodAsTenant        PaymentMethod[]       @relation("PaymentMethod_tenant")
+  documentSeriesAsTenant       DocumentSeries[]      @relation("DocumentSeries_tenant")
+  operationIntentAsTenant      OperationIntent[]     @relation("OperationIntent_tenant")
+  journalAsTenant              Journal[]             @relation("Journal_tenant")
+  journalLineAsTenant          JournalLine[]         @relation("JournalLine_tenant")
+  invoiceAsTenant              Invoice[]             @relation("Invoice_tenant")
+  invoiceLineAsTenant          InvoiceLine[]         @relation("InvoiceLine_tenant")
+  expenseAsTenant              Expense[]             @relation("Expense_tenant")
+  paymentAsTenant              Payment[]             @relation("Payment_tenant")
+  allocationAsTenant           Allocation[]          @relation("Allocation_tenant")
+  auditEventAsTenant           AuditEvent[]          @relation("AuditEvent_tenant")
+  outboxEventAsTenant          OutboxEvent[]         @relation("OutboxEvent_tenant")
+  deliveryAsTenant             Delivery[]            @relation("Delivery_tenant")
+  inboxItemAsTenant            InboxItem[]           @relation("InboxItem_tenant")
   exportRequestAsTenant        ExportRequest[]       @relation("ExportRequest_tenant")
   fileAssetAsTenant            FileAsset[]           @relation("FileAsset_tenant")
   tenantCreationIntentAsTenant TenantCreationIntent? @relation("TenantCreationIntent_tenant")
@@ -723,6 +731,7 @@ model AuditEvent {
 
 /// Audit | Audit | Append-only identity and platform action outcome
 model PlatformAudit {
+  reason     String?
   id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   actorId    String?  @map("actor_id") @db.Uuid
   action     String
@@ -734,6 +743,7 @@ model PlatformAudit {
   actor      User?    @relation("PlatformAudit_actor", fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@index([occurredAt, id])
+  @@index([resourceId, occurredAt])
   @@map("platform_audit")
 }
 
@@ -778,14 +788,18 @@ model Delivery {
 
 /// Infrastructure | Global master | Versioned platform notice for eligible recipients
 model Announcement {
-  id                      String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  authorId                String      @map("author_id") @db.Uuid
-  title                   String
-  body                    String
-  publishedAt             DateTime?   @map("published_at") @db.Timestamptz(3)
-  archivedAt              DateTime?   @map("archived_at") @db.Timestamptz(3)
-  author                  User        @relation("Announcement_author", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  inboxItemAsAnnouncement InboxItem[] @relation("InboxItem_announcement")
+  approvedById                 String?         @map("approved_by_id") @db.Uuid
+  audience                     String?
+  approvedBy                   User?           @relation("Announcement_approved_by_id", fields: [approvedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  platformOutboxByAnnouncement PlatformOutbox? @relation("PlatformOutbox_announcement_id")
+  id                           String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  authorId                     String          @map("author_id") @db.Uuid
+  title                        String
+  body                         String
+  publishedAt                  DateTime?       @map("published_at") @db.Timestamptz(3)
+  archivedAt                   DateTime?       @map("archived_at") @db.Timestamptz(3)
+  author                       User            @relation("Announcement_author", fields: [authorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  inboxItemAsAnnouncement      InboxItem[]     @relation("InboxItem_announcement")
 
   @@map("announcements")
 }
@@ -849,4 +863,95 @@ model FileAsset {
   @@index([tenantId, invoiceId])
   @@index([tenantId, exportId])
   @@map("file_assets")
+}
+
+/// Infrastructure | Global master | Global console display preferences
+model PlatformSetting {
+  key         String
+  valueJson   Json     @map("value_json")
+  version     Int      @default(1)
+  updatedById String?  @map("updated_by_id") @db.Uuid
+  updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  updatedBy   User?    @relation("PlatformSetting_updated_by_id", fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([key])
+  @@map("platform_settings")
+}
+
+/// Audit | Global master | Immutable result of a privileged command
+model PlatformOperationIntent {
+  actorId     String   @map("actor_id") @db.Uuid
+  operation   String
+  key         String
+  fingerprint String
+  result      Json
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  actor       User     @relation("PlatformOperationIntent_actor_id", fields: [actorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([actorId, operation, key])
+  @@map("platform_operation_intents")
+}
+
+/// Auth | Security | Encrypted TOTP enrollment and replay counter
+model OperatorMfaFactor {
+  userId          String   @map("user_id") @db.Uuid
+  encryptedSecret String   @map("encrypted_secret")
+  confirmedAt     DateTime @map("confirmed_at") @db.Timestamptz(3)
+  lastCounter     BigInt   @map("last_counter")
+  user            User     @relation("OperatorMfaFactor_user_id", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([userId])
+  @@map("operator_mfa_factors")
+}
+
+/// Auth | Security | One-use offline recovery evidence
+model OperatorRecoveryCode {
+  digest     String
+  userId     String    @map("user_id") @db.Uuid
+  consumedAt DateTime? @map("consumed_at") @db.Timestamptz(3)
+  user       User      @relation("OperatorRecoveryCode_user_id", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([digest])
+  @@index([userId])
+  @@map("operator_recovery_codes")
+}
+
+/// Auth | Security | Isolated operator session and step-up time
+model PlatformSession {
+  platformRefreshVerifierBySession PlatformRefreshVerifier[] @relation("PlatformRefreshVerifier_session_id")
+  id                               String                    @db.Uuid
+  userId                           String                    @map("user_id") @db.Uuid
+  createdAt                        DateTime                  @map("created_at") @db.Timestamptz(3)
+  lastSeenAt                       DateTime                  @map("last_seen_at") @db.Timestamptz(3)
+  authenticatedAt                  DateTime                  @map("authenticated_at") @db.Timestamptz(3)
+  expiresAt                        DateTime                  @map("expires_at") @db.Timestamptz(3)
+  revokedAt                        DateTime?                 @map("revoked_at") @db.Timestamptz(3)
+  user                             User                      @relation("PlatformSession_user_id", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([id])
+  @@index([userId, expiresAt])
+  @@map("platform_sessions")
+}
+
+/// Auth | Security | Rotating platform session verifier
+model PlatformRefreshVerifier {
+  digest     String
+  sessionId  String          @map("session_id") @db.Uuid
+  expiresAt  DateTime        @map("expires_at") @db.Timestamptz(3)
+  consumedAt DateTime?       @map("consumed_at") @db.Timestamptz(3)
+  session    PlatformSession @relation("PlatformRefreshVerifier_session_id", fields: [sessionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([digest])
+  @@index([sessionId])
+  @@map("platform_refresh_verifiers")
+}
+
+/// Infrastructure | Global master | Durable publication intent without tenant impersonation
+model PlatformOutbox {
+  announcementId String       @map("announcement_id") @db.Uuid
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  announcement   Announcement @relation("PlatformOutbox_announcement_id", fields: [announcementId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([announcementId])
+  @@map("platform_outbox")
 }

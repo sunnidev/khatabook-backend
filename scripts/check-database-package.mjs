@@ -34,7 +34,7 @@ assert.equal(erds.length,12);
 for(const f of erds)assert.match(read(dir+'erd/'+f.replace('.md','.svg')),/<svg\b/);
 const phase='docs/phases/phase-04/';
 for(const f of ['REQUIREMENTS','IMPLEMENTATION','CHECKLIST','TEST_REPORT','SUMMARY','NEXT_PHASE'])assert(read(phase+f+'.md').length>200);
-function walk(d){return fs.readdirSync(d,{withFileTypes:true}).filter(e=>!['.git','node_modules','generated'].includes(e.name)).flatMap(e=>e.isDirectory()?walk(path.join(d,e.name)):[path.join(d,e.name)]);}
+function walk(d){return fs.readdirSync(d,{withFileTypes:true}).filter(e=>!['.git','node_modules','generated','.next','coverage','dist','test-results','playwright-report'].includes(e.name)).flatMap(e=>e.isDirectory()?walk(path.join(d,e.name)):[path.join(d,e.name)]);}
 let links=0;
 for(const f of walk(root).filter(f=>f.endsWith('.md')||f.endsWith('.html'))){
   const content=fs.readFileSync(f,'utf8'),pattern=f.endsWith('.md')?/\[[^\]\r\n]+\]\(([^)\r\n]+)\)/g:/\b(?:href|src)="([^"]+)"/g;

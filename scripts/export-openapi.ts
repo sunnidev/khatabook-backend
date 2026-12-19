@@ -6,9 +6,20 @@ const keys = temporaryKeys();
 const app = buildApp(
   loadConfig({
     ...keys.env,
+    PLATFORM_ENABLED: 'true',
+    IDENTITY_DATABASE_URL:
+      'postgresql://kf_identity:' + crypto.randomUUID() + '@127.0.0.1:1/offline',
+    PLATFORM_DATABASE_URL:
+      'postgresql://kf_platform:' + crypto.randomUUID() + '@127.0.0.1:1/offline',
+    PLATFORM_SIGNING_KEY:
+      crypto.randomUUID().replaceAll('-', '') + crypto.randomUUID().replaceAll('-', ''),
+    PLATFORM_FACTOR_KEY:
+      crypto.randomUUID().replaceAll('-', '') + crypto.randomUUID().replaceAll('-', ''),
+    PLATFORM_STATE_KEY:
+      crypto.randomUUID().replaceAll('-', '') + crypto.randomUUID().replaceAll('-', ''),
     NODE_ENV: 'test',
     SWAGGER_ENABLED: 'true',
-    DATABASE_URL: 'postgresql://kf_application:' + crypto.randomUUID() + '@127.0.0.1/offline',
+    DATABASE_URL: 'postgresql://kf_application:' + crypto.randomUUID() + '@127.0.0.1:1/offline',
     REDIS_URL: 'redis://127.0.0.1',
     LOG_LEVEL: 'silent',
   }),

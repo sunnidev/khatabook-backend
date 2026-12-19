@@ -40,7 +40,7 @@ for(const m of sql.matchAll(/CREATE (UNIQUE )?INDEX "?([\w]+)"? ON "?([\w]+)"?\s
 for(const m of sql.matchAll(/ALTER TABLE (\w+) ADD CONSTRAINT (\w+) CHECK \((.+)\);/g))table(m[1]).checks.push({name:m[2],expression:m[3]});
 for(const r of relations){
   const t=table(r.child);r.optional=r.columns.some(n=>!t.columns.find(c=>c.name===n).required);
-  r.one=t.indexes.some(i=>!i.predicate&&i.unique&&i.columns.join()===r.columns.join());
+  r.one=t.primary.columns.join()===r.columns.join()||t.indexes.some(i=>!i.predicate&&i.unique&&i.columns.join()===r.columns.join());
   r.columns.forEach((n,i)=>{assert(t.columns.some(c=>c.name===n));assert(table(r.parent).columns.some(c=>c.name===r.references[i]));});
 }
 // Cross-check both directions before publishing metadata from the migration.
@@ -75,7 +75,7 @@ const triggers=[...sql.matchAll(/CREATE (?:CONSTRAINT )?TRIGGER (\w+) (.+?) ON (
 const functions=[...sql.matchAll(/CREATE FUNCTION (?:public\.)?(\w+)\(/g)].map(m=>m[1]);
 const policies=[...sql.matchAll(/CREATE POLICY (\w+) ON (\w+)(?:\s+FOR\s+\w+)?(?:\s+TO\s+[\w,\s]+)?\s+USING \(([\s\S]+?)\)(?:\s+WITH CHECK|;)/g)].map(m=>({name:m[1],table:m[2],predicate:m[3].replace(/\s+/g,' ').trim()}));
 const future=['Support authorization','Period policy','Attachment','Reminder','Local intent','Sync cursor','Change marker','Plan','Subscription','Provider event'];
-const meta={version:'2026-12-18.1',tables,relations,enums,triggers,functions,policies,future};
+const meta={version:'2026-12-19.1',tables,relations,enums,triggers,functions,policies,future};
 write('erd/schema-metadata.json',JSON.stringify(meta,null,2));
 const html=read(path.join(erd,'index.html'));write('erd/index.html',html.replace(/(<script id="schema" type="application\/json">)[\s\S]*?(<\/script>)/,(_,start,end)=>start+JSON.stringify(meta).replaceAll('<','\\u003c')+end));
 const esc=x=>String(x??'—').replaceAll('|','\\|').replaceAll('\n',' ');
@@ -140,7 +140,7 @@ write('ENUM_CATALOG.md','# Enumerated domains\n\n'+md(['PostgreSQL type','Values
 write('RELATIONSHIP_CATALOG.md','# Foreign keys\n\nThe parent count is per child. A unique referencing tuple limits the number of children per parent to one. All other parents can have zero or many children.\n\n'+md(['Constraint','Child columns','Parent key','Parents per child','Children per parent','Delete / update'],relations.map(r=>[r.name,r.child+' ('+r.columns.join(', ')+')',r.parent+' ('+r.references.join(', ')+')',r.optional?'0..1':'1',r.one?'0..1':'0..N',r.onDelete+' / '+r.onUpdate])));
 write('INDEX_CATALOG.md','# Index access paths\n\nPostgreSQL also creates one B-tree per primary key. Non-unique indexes support ordered lookups or scoped filtering. Test plans and write cost under realistic tenant skew before release.\n\n'+md(['Name','Table','Columns in order','Use'],tables.flatMap(t=>[t.primary,...t.indexes].map(i=>[i.name,t.name,i.columns.join(', '),(i===t.primary?'Primary-key lookup':i.unique?'Reject duplicate '+i.columns.join(' / '):'Filter or page '+t.name+' by '+i.columns.join(' then '))+(i.predicate?' where '+i.predicate:'')]))));
 write('CONSTRAINT_CATALOG.md','# Database constraints\n\nEach PK and unique index rejects a duplicate tuple. Each FK rejects a missing parent or mismatched tenant. CHECK expressions reject false results. Required columns reject NULL. The verification suite exercises representative failures and compares metadata across the schema and migrations.\n\n'+md(['Constraint','Table','Kind','Rule or columns'],tables.flatMap(t=>[[t.primary.name,t.name,'Primary',t.primary.columns.join(', ')],...t.indexes.filter(i=>i.unique).map(i=>[i.name,t.name,'Unique',i.columns.join(', ')+(i.predicate?' where '+i.predicate:'')]),...t.checks.map(c=>[c.name,t.name,'Check',c.expression]),...relations.filter(r=>r.child===t.name).map(r=>[r.name,t.name,'Reference',r.columns.join(', ')+' → '+r.parent+' ('+r.references.join(', ')+')'])])));
-write('CUSTOM_SQL_CATALOG.md','# Custom PostgreSQL objects\n\nThe second migration owns these triggers and policies, the CHECK expressions and the two conditional unique indexes. Preserve them when reviewing Prisma diffs. Every trigger runs with invoker privileges.\n\n'+md(['Trigger','On','Event','Function','Timing'],triggers.map(t=>[t.name,t.table,t.when,t.fn,t.deferred?'At commit':'Immediate']))+'\n\n'+md(['Table','RLS policy','Read and write predicate'],policies.map(p=>[p.table,p.name,p.predicate])));
+write('CUSTOM_SQL_CATALOG.md','# Custom PostgreSQL objects\n\nMigrations 0002 through 0004 define these triggers, policies, CHECK expressions and conditional unique indexes. Preserve them when reviewing Prisma diffs. Every trigger runs with invoker privileges.\n\n'+md(['Trigger','On','Event','Function','Timing'],triggers.map(t=>[t.name,t.table,t.when,t.fn,t.deferred?'At commit':'Immediate']))+'\n\n'+md(['Table','RLS policy','Read and write predicate'],policies.map(p=>[p.table,p.name,p.predicate])));
 const views={COMPLETE:tables.map(t=>t.name),TENANT:['Tenancy'],AUTH:['Auth'],RBAC:['RBAC','Tenancy'],PARTIES:['Parties'],LEDGER:['Ledger','Audit'],INVOICE:['Invoices'],PAYMENT:['Payments'],EXPENSE:['Expenses'],AUDIT:['Audit'],INFRASTRUCTURE:['Infrastructure']};
 for(const [view,sel] of Object.entries(views)){
   const own=tables.filter(t=>sel.includes(t.name)||sel.includes(t.domain));const edges=relations.filter(r=>own.some(t=>t.name===r.child));

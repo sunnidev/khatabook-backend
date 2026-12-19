@@ -1,3 +1,4 @@
+import { platformConfig } from './platform.ts';
 import { authConfig } from './auth.ts';
 import { isIP } from 'node:net';
 import { z } from 'zod';
@@ -62,7 +63,12 @@ const schema = z
       (v.SWAGGER_ENABLED === 'true' ||
         (v.SWAGGER_ENABLED === undefined && v.NODE_ENV === 'development')),
   }));
-export type Config = Readonly<z.output<typeof schema> & { auth: ReturnType<typeof authConfig> }>;
+export type Config = Readonly<
+  z.output<typeof schema> & {
+    auth: ReturnType<typeof authConfig>;
+    platform: ReturnType<typeof platformConfig>;
+  }
+>;
 export function loadConfig(input: NodeJS.ProcessEnv = process.env): Config {
   const result = schema.safeParse(input);
   if (!result.success)
@@ -72,6 +78,7 @@ export function loadConfig(input: NodeJS.ProcessEnv = process.env): Config {
     );
   return Object.freeze({
     ...result.data,
+    platform: platformConfig(input),
     auth: authConfig(input, result.data.CORS_ALLOWED_ORIGINS),
   });
 }

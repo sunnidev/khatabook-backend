@@ -1,3 +1,4 @@
+import { platformRoutes } from './modules/platform/routes.ts';
 import { authRoutes } from './modules/auth/routes.ts';
 import { tenancyRoutes } from './modules/tenants/routes.ts';
 import { coreBusinessRoutes } from './modules/core-business/routes.ts';
@@ -108,6 +109,20 @@ export function buildApp(
         openapi: '3.1.0',
         components: {
           securitySchemes: {
+            ...(config.platform
+              ? {
+                  platformAccess: {
+                    type: 'apiKey' as const,
+                    in: 'cookie' as const,
+                    name: '__Host-kf-plat-access',
+                  },
+                  platformRefresh: {
+                    type: 'apiKey' as const,
+                    in: 'cookie' as const,
+                    name: '__Secure-kf-plat-refresh',
+                  },
+                }
+              : {}),
             bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
             webAccess: { type: 'apiKey', in: 'cookie', name: '__Host-kf-access' },
             webRefresh: { type: 'apiKey', in: 'cookie', name: '__Secure-kf-refresh' },
@@ -153,7 +168,7 @@ export function buildApp(
               description: 'Required for native business clients only',
               schema: { type: 'string', enum: ['mobile'] },
             });
-            if (url.endsWith('/csrf')) op.parameters.pop();
+            if (url.endsWith('/csrf') || url.startsWith('/api/v1/platform/')) op.parameters.pop();
             if (op !== path.get)
               op.parameters.push({
                 name: 'X-CSRF-Token',
@@ -162,6 +177,9 @@ export function buildApp(
                 schema: { type: 'string' },
               });
             const idempotentPosts = new Set([
+              '/api/v1/platform/tenants/{id}/transitions',
+              '/api/v1/platform/announcements',
+              '/api/v1/platform/announcements/{id}/publish',
               '/api/v1/tenants',
               '/api/v1/tenants/{tenantId}/invitations',
               '/api/v1/tenants/{tenantId}/roles',
@@ -225,6 +243,8 @@ export function buildApp(
     routes(instance, config.PROBE_TIMEOUT_MS);
     const auth = await authRoutes(instance, config, resources.mail);
     if (auth) {
+      if (config.platform && config.auth)
+        platformRoutes(instance, config.platform, config.auth, auth);
       tenancyRoutes(instance, config, auth);
       coreBusinessRoutes(instance, config, auth);
     }

@@ -31,13 +31,21 @@ try{
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:false});assert(await js("document.documentElement.scrollWidth<=innerWidth"));
   console.log('PASS offline embedded schema, complete edge count, table search, details, relationship highlighting, domain/class/scope/release filters, zoom, reset, theme, pan and 390px layout');
   if(!process.env.MERMAID_MODULE)throw Error('MERMAID_MODULE required for rendering');
-  const page=path.join(tmp,'mermaid.html');fs.writeFileSync(page,'<!doctype html><body><script type="module">import * as bundle from '+JSON.stringify(pathToFileURL(process.env.MERMAID_MODULE).href)+';window.api=Object.values(bundle).find(x=>x && typeof x.render==="function" && typeof x.parse==="function");api.initialize({startOnLoad:false,maxEdges:200,maxTextSize:150000});</script>');
+  const page=path.join(tmp,'mermaid.html');fs.writeFileSync(page,'<!doctype html><body><script type="module">import * as bundle from '+JSON.stringify(pathToFileURL(process.env.MERMAID_MODULE).href)+';window.api=Object.values(bundle).find(x=>x && typeof x.render==="function" && typeof x.parse==="function");api.initialize({startOnLoad:false,securityLevel:"strict",maxEdges:200,maxTextSize:150000});</script>');
   await open(page,"!!window.api");
   for(const name of fs.readdirSync(dir).filter(n=>n.endsWith('_ERD.md'))){
     const body=fs.readFileSync(path.join(dir,name),'utf8').split('```mermaid')[1].split('```')[0].trim();
     const svg=await js('(async()=>{const source='+JSON.stringify(body)+';await api.parse(source);return (await api.render("physical",source)).svg;})()');
     assert.match(svg,/<svg[\s\S]+viewBox=/);assert(!svg.includes('Syntax error in text'),name);
     fs.writeFileSync(path.join(dir,name.replace('.md','.svg')),svg);console.log('PASS '+name);
+  }
+  const consoleDir=path.resolve(dir,'../../backend/platform/diagrams');
+  if(fs.existsSync(consoleDir))for(const file of fs.readdirSync(consoleDir).filter(n=>n.endsWith('.mmd'))){
+    const body=fs.readFileSync(path.join(consoleDir,file),'utf8');
+    const svg=await js('(async()=>{const source='+JSON.stringify(body)+';await api.parse(source);return (await api.render("workflow",source)).svg;})()');
+    assert.match(svg,/<svg[\s\S]+viewBox=/);
+    assert(!svg.includes('Syntax error in text'),file);
+    fs.writeFileSync(path.join(consoleDir,file.replace('.mmd','.svg')),svg);console.log('PASS '+file);
   }
 }finally{
   try{session=undefined;await send('Browser.close')}catch{browser.kill();}

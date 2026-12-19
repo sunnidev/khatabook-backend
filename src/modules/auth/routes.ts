@@ -87,6 +87,7 @@ const schema = <T extends z.ZodType>(
 });
 export type AuthPrincipal = Principal & Readonly<{ email: string }>;
 export interface AuthGateway {
+  checkOperator(this: void, email: string, password: string): Promise<string | undefined>;
   authenticate(this: void, req: FastifyRequest): Promise<AuthPrincipal>;
   isEligibleUser(this: void, userId: string): Promise<boolean>;
   mac(this: void, purpose: string, ...values: string[]): string;
@@ -302,6 +303,17 @@ export async function authRoutes(
     },
   );
   return Object.freeze({
+    async checkOperator(email: string, password: string) {
+      if (!config.platform) return;
+      const candidate = await db.transaction(async (repo) => {
+        const account = await repo.lookup(email);
+        if (!account) return;
+        const user = await repo.lock(account.id);
+        if (!user?.operator || !user.verified) return;
+        return { id: account.id, hash: await repo.password(account.id) };
+      });
+      return (await hashes.check(password, candidate?.hash)) ? candidate?.id : undefined;
+    },
     async authenticate(req: FastifyRequest): Promise<AuthPrincipal> {
       const subject = await guard(req);
       return Object.freeze(await subject.profile());

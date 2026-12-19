@@ -91,7 +91,9 @@ try {
   started = true;
   const admin = await connect(url('fixture_admin', password, 'postgres'));
   const pass = {};
+  const platform = process.argv.includes('--platform');
   const needAuth =
+    platform ||
     process.argv.includes('--auth') ||
     process.argv.includes('--tenancy') ||
     process.argv.includes('--core');
@@ -99,13 +101,14 @@ try {
     'kf_migrator',
     'kf_application',
     'kf_worker',
+    ...(platform ? ['kf_platform'] : []),
     ...(needAuth ? ['kf_identity'] : []),
   ]) {
     pass[role] = secret();
     await admin.query(
       'CREATE ROLE ' +
         role +
-        (role === 'kf_identity' ? ' NOINHERIT' : '') +
+        (role === 'kf_identity' || role === 'kf_platform' ? ' NOINHERIT' : '') +
         " LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD '" +
         pass[role] +
         "'",
@@ -123,7 +126,7 @@ try {
         'SELECT count(*)::int AS n FROM _prisma_migrations WHERE finished_at IS NOT NULL',
       )
     ).rows[0].n,
-    3,
+    4,
   );
   console.log('PASS fresh migration, repeat deploy and migration status');
   await owner.query("SELECT set_config('khata.fixture','disposable',false)");
@@ -133,13 +136,22 @@ try {
   const tenancy = process.argv.includes('--tenancy');
   const core = process.argv.includes('--core');
   const authOnly = process.argv.includes('--auth') && !tenancy && !core;
-  if (tenancy || core) {
+  if (tenancy || core || platform) {
     // Apply strictly minimal D-023 + D-028 + D-035 grants (NOT test-roles.sql) to prove least-privilege boundaries.
     const { withRedis } = await import('./test-foundation.mjs');
     await owner.query(fs.readFileSync(path.join(root, 'scripts/local-grants.sql'), 'utf8'));
     await owner.query(fs.readFileSync(path.join(root, 'prisma/access/identity.sql'), 'utf8'));
     await owner.query(fs.readFileSync(path.join(root, 'prisma/access/tenancy.sql'), 'utf8'));
     await owner.query(fs.readFileSync(path.join(root, 'prisma/access/core-business.sql'), 'utf8'));
+    const extra = {};
+    if (platform) {
+      await owner.query(fs.readFileSync(path.join(root, 'prisma/access/platform.sql'), 'utf8'));
+      await owner.query(fs.readFileSync(path.join(root, 'prisma/seed/disposable.sql'), 'utf8'));
+      const { operators } = await import('./platform-fixtures.mjs');
+      extra.KF_PLATFORM = url('kf_platform', pass.kf_platform);
+      extra.KF_FACTOR = secret();
+      extra.KF_OPERATORS = JSON.stringify(await operators(migrationUrl, extra.KF_FACTOR));
+    }
     await withRedis(async (redis) => {
       const env = {
         ...process.env,
@@ -147,24 +159,35 @@ try {
         KF_AUTH_OWNER: migrationUrl,
         KF_AUTH_APP: url('kf_application', pass.kf_application),
         KF_AUTH_REDIS: redis,
+        ...extra,
         KF_WORKER_APP: url('kf_worker', pass.kf_worker),
       };
       delete env.DATABASE_URL;
       delete env.IDENTITY_DATABASE_URL;
       delete env.REDIS_URL;
-      const suites = core
-        ? [
-            'tests/core-business',
-            ...(combined
-              ? ['tests/tenancy', 'tests/auth', 'tests/unit', 'tests/integration', 'tests/security']
-              : []),
-          ]
-        : [
-            'tests/tenancy',
-            ...(combined
-              ? ['tests/auth', 'tests/unit', 'tests/integration', 'tests/security']
-              : []),
-          ];
+      const suites =
+        platform && !core
+          ? ['tests/platform']
+          : core
+            ? [
+                'tests/core-business',
+                ...(platform ? ['tests/platform'] : []),
+                ...(combined
+                  ? [
+                      'tests/tenancy',
+                      'tests/auth',
+                      'tests/unit',
+                      'tests/integration',
+                      'tests/security',
+                    ]
+                  : []),
+              ]
+            : [
+                'tests/tenancy',
+                ...(combined
+                  ? ['tests/auth', 'tests/unit', 'tests/integration', 'tests/security']
+                  : []),
+              ];
       execFileSync(
         process.execPath,
         ['node_modules/vitest/vitest.mjs', 'run', ...suites, '--coverage', '--no-file-parallelism'],

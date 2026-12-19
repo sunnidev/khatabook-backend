@@ -1,5 +1,39 @@
 # KhataFlow backend
 
+## Phase 11 · Local platform console
+
+Off by default. The full [OpenAPI document](docs/openapi.json) includes 106 operations over 85 paths, SHA-256 `05DDE10FBF95360F20289C36B67DDE497DD5C302CCD4AABFFDB81D0E50D49EB9`. The earlier sections describe historical feature sets. The business API excludes operators. Never use database credentials for sign-in.
+
+### Disposable verification
+
+With Node 24, locked dependencies, Docker Redis available locally and PostgreSQL 18 binaries, run from this folder in PowerShell.
+
+```powershell
+$env:PG_BIN='C:\Program Files\PostgreSQL\18\bin'
+npm.cmd run db:generate
+npm.cmd run check
+node scripts/check-platform-contract.mjs
+node scripts/test-database.mjs --platform --core --combined
+```
+
+### Private operator enrollment and recovery
+
+For an automated rehearsal, use `node scripts/test-database.mjs --platform` from backend with PG_BIN set. The platform tests launch the actual Node CLI and destroy the database afterward. See the subprocess controller in [flows.test.ts](tests/platform/flows.test.ts).
+
+For owner-controlled local use, prepare the isolated database and role grants described below. Start a private process with `node scripts/operator.mjs` in the backend directory. Use a trusted controller with non-TTY stdin and private stdout, NODE_ENV=development, OPERATOR_PROVISION_DATABASE_URL for that disposable loopback kf_migrator and the correct PLATFORM_FACTOR_KEY. Do not run this in the API process or an interactive shell that echoes secrets. Keep the pipes open between the following exchanges.
+
+1. Send a single JSON line with email, password and role. Only use a synthetic .test identity and the documented approved role names. For recovery include recoveryCode with the existing password and one unused recovery code. Recovery preserves the existing assignment.
+2. Consume the enrollment field privately. Import it into a trusted TOTP authenticator using six digits, SHA-1 and 30 seconds. Send the current code as plain digits on a second line and close stdin. Never put either line in an argument, script literal, console transcript or test attachment.
+3. Require exit 0 and a final object containing id and eight one-use codes. Save those once in protected storage. Never publish output. A nonzero exit or missing result requires reconciliation with audit evidence before another attempt.
+4. Use a fresh counter for the next /platform/login. Successful recovery rotates the factor and code set and invalidates prior sessions. Verify that the previous device returns to sign-in. Production and incomplete enrollment must fail closed. Keep key material separate from the web deployment.
+
+### Local activation
+
+1. Only use a new isolated database. Follow the existing role and auth setup below. Create a separate LOGIN NOINHERIT kf_platform role with a unique password and no administrative, ownership, membership or RLS bypass rights. Follow [the fixture order](scripts/test-database.mjs) for Prisma deploy through 0004, reference data, local, identity, tenancy and core grants. Apply [platform.sql](prisma/access/platform.sql) as kf_migrator. Never apply to an existing database without authorization.
+2. In an offline development process only, provide OPERATOR_PROVISION_DATABASE_URL for loopback kf_migrator and PLATFORM_FACTOR_KEY through a protected environment. Run `node scripts/operator.mjs` via an interactive controller with private piped stdin and stdout. The first JSON line provides a synthetic .test email, strong password and role (Super Admin for bootstrap, Observer, Editor or Publisher thereafter). Use recoveryCode with existing credentials for recovery. Import the returned enrollment secret into the authenticator and send the six-digit TOTP on a second line. Securely retain the eight one-time codes. Never log this exchange. Wait for a fresh code before sign-in. The disposable harness automates this without creating a persistent account.
+3. Start Fastify separately with the existing development auth environment, AUTH_ENABLED=true, PLATFORM_ENABLED=true and PLATFORM_DATABASE_URL for kf_platform on 127.0.0.1 using the same port and database as the other two pools. Use a distinct URL-safe password of at least 24 characters. Provide independent random PLATFORM_SIGNING_KEY, PLATFORM_STATE_KEY and PLATFORM_FACTOR_KEY, each 64 lowercase hexadecimal characters. Use the same factor key as enrollment. Never put provisioning credentials in this environment. Run `npm.cmd run dev` on a free loopback port with the configured HTTPS browser origin.
+4. Enable the web application separately and use /platform/login behind its HTTPS proxy. Platform mode rejects production. No default credentials, customer data or external delivery are required. The parent workspace documents permissions in docs/backend/platform/PLATFORM_DATABASE_ACCESS.md.
+
 ## Phase 09 · Core Business APIs, Digital Khata & Accounting Engine (`COMPLETED`)
 
 See [standalone setup](docs/CORE_BUSINESS.md) and [enabled OpenAPI](docs/openapi.json). When `AUTH_ENABLED=true`, Phase 09 adds **47** opt-in core business and accounting operations (`38` `API_INVENTORY.md` MVP + `9` supporting `P09-01`–`P09-09` = `21 GET` + `26` mutations) alongside the 35 inherited operations (**82 operations total** across 64 unique paths; OpenAPI 3.1.0 SHA-256 `78180C98617585C5962E7945C0DFAC577EF3B0DC0F2B267271C23133E1303915`): native `BigInt` fixed-point `PKR` arithmetic (**0** new npm packages), customers & suppliers with addresses & statements, default Chart of Accounts (10 protected system + 5 starter expense + custom) & payment methods/expense categories/`INV-` series, atomic `Serializable` double-entry posting engine, opening balances & Digital Khata, direct transactions & `API-046` outcome lookup, sales invoices (`ROUND_HALF_UP`, exclusive tax `taxRate` XOR `tax`), supplier bills via credit `expenses` (**Option A** — NOT dedicated line-item purchase invoices or inventory), customer collections & supplier disbursements, explicit payment allocations & zero-cash advance reclassification, full linked reversals with allocation checks, open accounting dates (**Option A**), dashboard, and 8 basic posted reports.
