@@ -60,6 +60,12 @@ export const faults = {
   401: ['authentication', 'AUTHENTICATION_REQUIRED', 'Unauthorized', 'Authentication is required.'],
   403: ['forbidden', 'ACTION_DENIED', 'Forbidden', 'This request is not permitted.'],
   404: ['not-found', 'RESOURCE_UNAVAILABLE', 'Not found', 'The requested resource is unavailable.'],
+  410: [
+    'reset',
+    'SYNC_RESET',
+    'Reset required',
+    'Revalidate the installation and restart synchronization.',
+  ],
   409: ['conflict', 'STATE_CONFLICT', 'Conflict', 'Check the current state before continuing.'],
   413: ['size', 'CONTENT_TOO_LARGE', 'Content too large', 'Reduce the request size.'],
   414: ['uri', 'URI_TOO_LONG', 'URI too long', 'Shorten the request target.'],

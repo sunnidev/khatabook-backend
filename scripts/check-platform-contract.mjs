@@ -31,7 +31,11 @@ function operations(paths) {
 export function checkInheritedContract(spec) {
   assert.equal(spec.openapi, '3.1.0');
   const paths = Object.fromEntries(
-    Object.entries(spec.paths).filter(([path]) => !path.startsWith(platform)),
+    Object.entries(spec.paths).filter(([path]) =>
+      !path.startsWith(platform) &&
+      path !== '/api/v1/tenants/{tenantId}/sync/devices' &&
+      path !== '/api/v1/tenants/{tenantId}/sync/changes'
+    ),
   );
   assert.equal(Object.keys(paths).length, 64, 'Inherited path count changed');
   assert.equal(operations(paths).length, 82, 'Inherited operation count changed');

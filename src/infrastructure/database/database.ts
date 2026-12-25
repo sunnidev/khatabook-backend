@@ -54,6 +54,25 @@ function delegates(tx: Prisma.TransactionClient, tenantId: string) {
     tenantGrant: tx.tenantGrant,
     roleAssignment: tx.roleAssignment,
     invitation: tx.invitation,
+    async syncActor(actorId: string) {
+      await tx.$queryRaw`SELECT set_config('khata.sync_actor',${uuid.parse(actorId)},true)`;
+    },
+    syncInstallation: tx.syncInstallation,
+    syncHead: tx.syncHead,
+    syncPartyChange: tx.syncPartyChange,
+    async registerSync(
+      actorId: string,
+      installationId: string,
+      clientKey: string,
+      bindingHash: string,
+      requestHash: string,
+    ) {
+      const [row] = await tx.$queryRaw<{ id: string; expires_at: Date }[]>`
+        INSERT INTO sync_installations (tenant_id,actor_id,installation_id,client_key,binding_hash,request_hash)
+        VALUES (${tenantId}::uuid,${actorId}::uuid,${installationId}::uuid,${clientKey}::uuid,${bindingHash},${requestHash})
+        ON CONFLICT DO NOTHING RETURNING id,expires_at`;
+      return row;
+    },
     party: tx.party,
     address: tx.address,
     account: tx.account,
@@ -662,7 +681,9 @@ async function verify(tx: Prisma.TransactionClient) {
  AND nullif(current_setting('khata.tenant_id',true),'') IS NULL
  AND nullif(current_setting('khata.lookup_user_id',true),'') IS NULL
  AND nullif(current_setting('khata.lookup_invite_digest',true),'') IS NULL
- AND (SELECT count(*)=27 AND bool_and(relforcerowsecurity)
+ AND (SELECT count(*)=CASE WHEN to_regclass('public.sync_heads') IS NULL THEN 27 ELSE 30 END
+ AND count(*) FILTER (WHERE relname IN ('sync_heads','sync_installations','sync_party_changes'))=
+ CASE WHEN to_regclass('public.sync_heads') IS NULL THEN 0 ELSE 3 END AND bool_and(relforcerowsecurity)
  FROM pg_class WHERE relnamespace='public'::regnamespace AND relrowsecurity)
  AND NOT EXISTS (SELECT FROM pg_class c WHERE relnamespace='public'::regnamespace AND relkind='r'
  AND (relowner=r.oid OR has_table_privilege(c.oid,'TRUNCATE')))

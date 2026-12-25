@@ -336,7 +336,7 @@ afterAll(async () => {
 });
 
 describe('A. Direct database security and least-privilege boundaries (D-028)', () => {
-  it('enforces exact 108 tenancy + 230 core-business column/action pairs, 4 DELETEs, 4 EXECUTEs and preserves 53 kf_identity pairs', async () => {
+  it('enforces exact 108 tenancy + 230 core-business + 25 mobile sync column/action pairs, 4 DELETEs, 4 EXECUTEs and preserves 53 kf_identity pairs', async () => {
     expect((await app.inject('/health/ready')).statusCode).toBe(200);
 
     // 1. Preserve exact 53 kf_identity pairs
@@ -392,7 +392,16 @@ describe('A. Direct database security and least-privilege boundaries (D-028)', (
     ]);
     expect(appPairs.rows.filter((r) => tenancyTables.has(r.table_name))).toHaveLength(108);
     expect(appPairs.rows.filter((r) => coreTables.has(r.table_name))).toHaveLength(230);
-    expect(appPairs.rows).toHaveLength(338);
+    const syncTables = new Set(['sync_heads', 'sync_party_changes', 'sync_installations']);
+    const inherited = appPairs.rows.filter((r) => !syncTables.has(r.table_name));
+    const sync = appPairs.rows.filter((r) => syncTables.has(r.table_name));
+    expect(inherited).toHaveLength(338);
+    expect(sync).toHaveLength(25);
+    expect(sync.filter((r) => r.privilege_type === 'SELECT')).toHaveLength(19);
+    expect(
+      sync.filter((r) => r.privilege_type === 'INSERT' && r.table_name === 'sync_installations'),
+    ).toHaveLength(6);
+    expect(appPairs.rows).toHaveLength(363);
     // Verify the +3 delta for invitations.invited_by_id
     expect(
       appPairs.rows
@@ -483,7 +492,13 @@ describe('A. Direct database security and least-privilege boundaries (D-028)', (
       `SELECT count(*)::int AS n, bool_and(relforcerowsecurity) AS all_forced
        FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relrowsecurity`,
     );
-    expect(rls.rows[0]).toEqual({ n: 27, all_forced: true });
+    expect(rls.rows[0]).toEqual({ n: 30, all_forced: true });
+    const original = await admin.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM pg_class
+       WHERE relnamespace = 'public'::regnamespace AND relrowsecurity AND relforcerowsecurity
+         AND relname NOT IN ('sync_installations','sync_heads','sync_party_changes')`,
+    );
+    expect(original.rows[0]?.n).toBe(27);
   });
 
   it('rejects direct credential, intent, role-escalation, wrong-scope and cross-tenant DB calls', async () => {

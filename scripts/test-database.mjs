@@ -126,7 +126,7 @@ try {
         'SELECT count(*)::int AS n FROM _prisma_migrations WHERE finished_at IS NOT NULL',
       )
     ).rows[0].n,
-    4,
+    5,
   );
   console.log('PASS fresh migration, repeat deploy and migration status');
   await owner.query("SELECT set_config('khata.fixture','disposable',false)");
@@ -143,6 +143,7 @@ try {
     await owner.query(fs.readFileSync(path.join(root, 'prisma/access/identity.sql'), 'utf8'));
     await owner.query(fs.readFileSync(path.join(root, 'prisma/access/tenancy.sql'), 'utf8'));
     await owner.query(fs.readFileSync(path.join(root, 'prisma/access/core-business.sql'), 'utf8'));
+    await owner.query(fs.readFileSync(path.join(root, 'prisma/access/sync.sql'), 'utf8'));
     const extra = {};
     if (platform) {
       await owner.query(fs.readFileSync(path.join(root, 'prisma/access/platform.sql'), 'utf8'));
@@ -205,6 +206,7 @@ try {
     console.log('PASS identity and application pools released');
   }
   await owner.query(fs.readFileSync(path.join(root, 'prisma/access/test-roles.sql'), 'utf8'));
+  await owner.query(fs.readFileSync(path.join(root, 'prisma/access/sync.sql'), 'utf8'));
   for (let i = 0; i < 2; i++)
     await owner.query(fs.readFileSync(path.join(root, 'prisma/seed/disposable.sql'), 'utf8'));
   console.log('PASS reference and two-business fixtures loaded twice');

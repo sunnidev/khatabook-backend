@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { temporaryKeys } from '../helpers/keys.ts';
 import { readFile } from 'node:fs/promises';
 import { expect, it } from 'vitest';
@@ -28,7 +28,20 @@ it('serves the exported contract with quota and failure schemas and local UI ass
     try {
       const full = (await platform.inject('/docs/json')).json<typeof parsed>();
       expect(full).toEqual(JSON.parse(await readFile('docs/openapi.json', 'utf8')));
-      expect(Object.values(full.paths).flatMap(Object.keys)).toHaveLength(106);
+      expect(Object.values(full.paths).flatMap(Object.keys)).toHaveLength(108);
+      const previous = structuredClone(full);
+      const devices = '/api/v1/tenants/{tenantId}/sync/devices';
+      const changes = '/api/v1/tenants/{tenantId}/sync/changes';
+      expect(Object.keys(previous.paths[devices] ?? {})).toEqual(['post']);
+      expect(Object.keys(previous.paths[changes] ?? {})).toEqual(['get']);
+      delete previous.paths[devices];
+      delete previous.paths[changes];
+      expect(Object.values(previous.paths).flatMap(Object.keys)).toHaveLength(106);
+      expect(
+        createHash('sha256')
+          .update(JSON.stringify(previous, null, 2) + '\n')
+          .digest('hex'),
+      ).toBe('05dde10fbf95360f20289c36b67dde497dd5c302ccd4aabffdb81d0e50d49eb9');
       const stripped = structuredClone(full) as typeof full & {
         components: { securitySchemes: Record<string, unknown> };
       };
@@ -46,7 +59,8 @@ it('serves the exported contract with quota and failure schemas and local UI ass
         if (['get', 'post', 'put', 'patch', 'delete'].includes(method)) operationCount++;
       }
     }
-    expect(operationCount).toBe(82);
+    expect(operationCount).toBe(84);
+    expect(operationCount - 2).toBe(82);
     expect(spec.body).not.toMatch(/password_hash|passwordHash|refresh_verifiers/);
     const base = ['paths', '/api/v1', 'get', 'responses'];
     expect(spec.json<unknown>()).toHaveProperty(

@@ -43,6 +43,27 @@ export async function verify({appUrl,workerUrl,owner}){
     });
     const pid=await read(A);assert.equal(await read(B),pid);await assert.rejects(()=>read(A,true),/fixture rollback/);assert.equal(await read(null),pid);
     console.log('PASS generated Prisma client, max-one pool, tenant switch, missing scope and rollback reuse');
+    const rights=(await owner.query("SELECT table_name,column_name,privilege_type FROM information_schema.column_privileges WHERE table_schema='public' AND table_name IN ('sync_party_changes','sync_heads','sync_installations') AND grantee='kf_application'")).rows;
+    const grants={
+      sync_installations:{SELECT:'tenant_id id actor_id installation_id client_key binding_hash request_hash created_at expires_at revoked_at',INSERT:'tenant_id actor_id installation_id client_key binding_hash request_hash'},
+      sync_heads:{SELECT:'tenant_id revision retained_floor'},
+      sync_party_changes:{SELECT:'tenant_id revision kind party_id version removed'}
+    };
+    const expected=Object.entries(grants).flatMap(([t,actions])=>Object.entries(actions).flatMap(([op,cols])=>cols.split(' ').map(col=>t+'.'+col+':'+op)));
+    assert.deepEqual(rights.map(r=>r.table_name+'.'+r.column_name+':'+r.privilege_type).sort(),expected.sort());
+    await rejects(()=>tx(c=>c.query("UPDATE sync_heads SET revision=revision+1")),['42501'],'feed writes denied to application');
+    const head=async c=>Number((await one(c,"SELECT revision FROM sync_heads WHERE tenant_id=$1",[A]))?.revision??0);
+    const watermark=await tx(head);
+    await assert.rejects(()=>tx(async c=>{
+      await c.query("UPDATE parties SET version=version+1 WHERE tenant_id=$1 AND kind='CUSTOMER'",[A]);
+      assert.equal(await head(c),watermark+1);
+      assert.equal((await one(c,'SELECT count(*)::int n FROM sync_party_changes WHERE tenant_id=$1 AND revision>$2',[A,watermark])).n,1);
+      throw Error('rollback change');
+    }),/rollback change/);
+    assert.equal(await tx(head),watermark);
+    assert.equal(await transaction(app,B,head),0);
+    assert.equal(await transaction(app,null,head),0);
+    console.log('PASS 25 exact sync grants, tenant isolation, transactional change and rollback');
     const readMaster=(c,t,where)=>one(c,'SELECT id FROM '+t+' WHERE '+where);
     const data=await Promise.all([A,B].map(t=>transaction(app,t,async c=>({
       party:(await readMaster(c,'parties',"kind='CUSTOMER'")).id,
@@ -140,9 +161,9 @@ export async function verify({appUrl,workerUrl,owner}){
     const tenantScope=await one(owner,"SELECT count(*)::int AS n FROM pg_policies WHERE schemaname='public' AND policyname='tenant_scope'");
     const migratorLookup=await one(owner,"SELECT count(*)::int AS n FROM pg_policies WHERE schemaname='public' AND policyname LIKE 'migrator_%' AND roles=ARRAY['kf_migrator']::name[] AND cmd='SELECT'");
     const forced=await one(owner,"SELECT count(*)::int AS n FROM pg_class WHERE relnamespace='public'::regnamespace AND relrowsecurity AND relforcerowsecurity");
-    assert.equal(forced.n,27);assert.equal(tenantScope.n,27);assert.equal(migratorLookup.n,5);assert.equal(catalog.policies,38);
+    assert.equal(forced.n,30);assert.equal(tenantScope.n,30);assert.equal(migratorLookup.n,5);assert.equal(catalog.policies,41);
     assert.equal((await one(owner,"SELECT count(*)::int AS n FROM pg_policies WHERE schemaname='public' AND policyname IN ('console_read','console_transition') AND roles=ARRAY['kf_migrator']::name[]")).n,6);
-    console.log('PASS 27 forced tenant policies (+5 narrow lookups and 6 console policies)');
+    console.log('PASS 30 forced tenant policies (+5 narrow lookups and 6 console policies)');
     const metaPath=new URL('../../docs/database/erd/schema-metadata.json',import.meta.url);
     if(fs.existsSync(metaPath)){
       const meta=JSON.parse(fs.readFileSync(metaPath,'utf8'));

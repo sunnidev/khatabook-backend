@@ -232,6 +232,7 @@ model PlatformAssignment {
 
 /// Tenancy | Tenant master | Business registry and lifecycle root
 model Tenant {
+  syncHead SyncHead? @relation("SyncHead_tenant")
   id                           String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   slug                         String
   name                         String
@@ -286,6 +287,7 @@ model TenantSettings {
 
 /// Tenancy | Tenant master | User's standing within one business
 model Membership {
+  syncInstallations SyncInstallation[] @relation("SyncInstallation_actor")
   id                         String            @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   tenantId                   String            @map("tenant_id") @db.Uuid
   userId                     String            @map("user_id") @db.Uuid
@@ -954,4 +956,47 @@ model PlatformOutbox {
 
   @@id([announcementId])
   @@map("platform_outbox")
+}
+
+/// Tenancy | Restricted | Mobile installation binding verifiers by membership
+model SyncInstallation {
+  tenantId String @map("tenant_id") @db.Uuid
+  id String @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  actorId String @map("actor_id") @db.Uuid
+  installationId String @map("installation_id") @db.Uuid
+  clientKey String @map("client_key") @db.Uuid
+  bindingHash String @map("binding_hash")
+  requestHash String @map("request_hash")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt DateTime @default(dbgenerated("now() + interval '30 days'")) @map("expires_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  actor Membership @relation("SyncInstallation_actor", fields: [tenantId,actorId], references: [tenantId,id], onDelete:Restrict,onUpdate:Restrict)
+  @@id([tenantId,id])
+  @@unique([tenantId,actorId,installationId])
+  @@unique([tenantId,actorId,clientKey])
+  @@map("sync_installations")
+}
+
+/// Parties | Restricted | Transactional directory high water and retained floor
+model SyncHead {
+  tenantId String @id @map("tenant_id") @db.Uuid
+  revision BigInt @default(0)
+  retainedFloor BigInt @default(0) @map("retained_floor")
+  tenant Tenant @relation("SyncHead_tenant", fields: [tenantId], references: [id],onDelete:Restrict,onUpdate:Restrict)
+  changes SyncPartyChange[] @relation("SyncPartyChange_head")
+  @@map("sync_heads")
+}
+
+/// Parties | Restricted | Versioned directory change and removal markers
+model SyncPartyChange {
+  tenantId String @map("tenant_id") @db.Uuid
+  revision BigInt
+  kind PartyKind
+  partyId String @map("party_id") @db.Uuid
+  version Int
+  removed Boolean
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  head SyncHead @relation("SyncPartyChange_head", fields: [tenantId], references: [tenantId],onDelete:Restrict,onUpdate:Restrict)
+  @@id([tenantId,revision])
+  @@map("sync_party_changes")
 }

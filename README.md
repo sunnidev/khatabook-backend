@@ -1,8 +1,10 @@
 # KhataFlow backend
 
+See the [Phase 15 synchronization guide](../docs/backend/sync/MOBILE_SYNC.md) for the current 108-operation contract. The phase-specific counts below record earlier baselines.
+
 ## Phase 11 · Local platform console
 
-Off by default. The full [OpenAPI document](docs/openapi.json) includes 106 operations over 85 paths, SHA-256 `05DDE10FBF95360F20289C36B67DDE497DD5C302CCD4AABFFDB81D0E50D49EB9`. The earlier sections describe historical feature sets. The business API excludes operators. Never use database credentials for sign-in.
+Off by default. The Phase 11 [OpenAPI document](docs/openapi.json) included 106 operations over 85 paths, SHA-256 `05DDE10FBF95360F20289C36B67DDE497DD5C302CCD4AABFFDB81D0E50D49EB9`. The earlier sections describe historical feature sets. The business API excludes operators. Never use database credentials for sign-in.
 
 ### Disposable verification
 
@@ -85,3 +87,7 @@ Follow [security configuration and verification](docs/SECURITY.md) before runnin
 **Phase 06 · COMPLETED** · [KI-013](docs/SECURITY.md) RESOLVED. The owner approved D-019–021 for development on 2026-12-18 and D-022 with conditions. KI-014 remains open for production.
 
 Use node scripts/check-container.mjs NAME:TAG after generation and local image build. Run migrations from the host. The final runtime starts via Node. See [security review](docs/SECURITY.md).
+
+## Phase 15 · Local development and disposable tests
+
+D-048D adds [0005](prisma/migrations/202612230005_mobile_sync/migration.sql) and [restricted grants](prisma/access/sync.sql) only for new isolated databases. Never run against existing databases. The [sync routes](src/modules/sync/routes.ts) require a mobile principal and current source grants. Keep API-095 inactive. Restart invalidates process-scoped cursors. [OpenAPI](docs/openapi.json) now describes 108 operations on 87 paths. Maintain PGOPTIONS=-c timezone=UTC in local tests. No production approval.

@@ -1,3 +1,4 @@
+import { syncRoutes } from './modules/sync/routes.ts';
 import { platformRoutes } from './modules/platform/routes.ts';
 import { authRoutes } from './modules/auth/routes.ts';
 import { tenancyRoutes } from './modules/tenants/routes.ts';
@@ -23,6 +24,13 @@ export function buildApp(
   stream?: DestinationStream,
 ) {
   const secrets = [
+    'binding',
+    'registrationId',
+    'nextCursor',
+    'cursor',
+    '["x-kf-binding"]',
+    '["x-kf-cursor"]',
+    '["x-kf-registration"]',
     'authorization',
     'cookie',
     'cookies',
@@ -247,6 +255,7 @@ export function buildApp(
         platformRoutes(instance, config.platform, config.auth, auth);
       tenancyRoutes(instance, config, auth);
       coreBusinessRoutes(instance, config, auth);
+      syncRoutes(instance, auth);
     }
   });
   return app;
